@@ -56,7 +56,8 @@ function list(a: Args, k: string): string[] | undefined {
   const v = a[k];
   if (v === undefined || v === null || v === "") return undefined;
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
-  return String(v).split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  // Newlines only: card names contain commas ("Vexa, Test Tyrant").
+  return String(v).split(/\n/).map((x) => x.trim()).filter(Boolean);
 }
 
 /** Validate and analyze a pasted list without saving anything. */
@@ -150,9 +151,9 @@ export const TOOLS: Tool[] = [
     name: "deck_import_preview",
     title: "Preview a deck import",
     description: "Parse and resolve a pasted decklist and hold it for review. Nothing is saved as a deck until deck_import_commit. Pass deck_id to re-import into an existing deck as a new revision.",
-    inputSchema: S({ text: str("Decklist text"), name: str("Deck name (default: commander name)"), deck_id: str("Existing deck to replace with this list") }, ["text"]),
+    inputSchema: S({ text: str("Decklist text"), name: str("Deck name (default: commander name)"), deck_id: str("Existing deck to replace with this list"), commander: strList("Commander name(s), when the list doesn't mark them") }, ["text"]),
     annotations: RW,
-    run: (ctx, a) => decks.previewDeckImport(ctx, { text: s(a, "text", true)!, name: s(a, "name"), deck_id: s(a, "deck_id") }),
+    run: (ctx, a) => decks.previewDeckImport(ctx, { text: s(a, "text", true)!, name: s(a, "name"), deck_id: s(a, "deck_id"), commander: list(a, "commander") }),
   },
   {
     name: "deck_import_commit",

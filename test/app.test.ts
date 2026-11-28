@@ -69,6 +69,20 @@ test("deck import: preview, commit, idempotent retry, validation", async () => {
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM decks").get() as { n: number }).n, 1);
 });
 
+test("import: unmarked commander is assumed from the first line, and can be changed", async () => {
+  const unmarked = TEST_DECK.replace("Commander\n", "").replace("Deck\n", "");
+  const p = await call("deck_import_preview", { text: unmarked });
+  assert.deepEqual(p.validation.commanders, ["Vexa, Test Tyrant"]);
+  assert.match(p.commander_note, /first card/);
+  assert.ok(p.commander_candidates.includes("Vexa, Test Tyrant"));
+  await assert.rejects(call("deck_import_preview", { text: unmarked, commander: "Gilded Test Crypt" }), /Not in this list/);
+  const short = await call("deck_import_preview", { text: "1 Vexa, Test Tyrant\n1 Island\n" });
+  assert.deepEqual(short.validation.commanders, []);
+  assert.match(short.commander_note, /Pick one/);
+  const chosen = await call("deck_import_preview", { text: "1 Vexa, Test Tyrant\n1 Island\n", commander: "Vexa, Test Tyrant" });
+  assert.deepEqual(chosen.validation.commanders, ["Vexa, Test Tyrant"]);
+});
+
 test("deck_get: owned/missing, analysis with odds, combos near miss", async () => {
   const d = await call("deck_get", { deck_id: deckId });
   assert.equal(d.validation.ok, true);

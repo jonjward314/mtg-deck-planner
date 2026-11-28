@@ -51,9 +51,10 @@ export interface ImportPreviewPayload {
   unresolved: { lineNo: number; line: string; name: string; suggestions: string[] }[];
   unparsed: LineReport[];
   warnings: { lineNo: number; line: string; warning: string }[];
+  commander_note?: string;
 }
 
-export async function previewDeckImport(ctx: Ctx, input: { name?: string; text: string; deck_id?: string }) {
+export async function previewDeckImport(ctx: Ctx, input: { name?: string; text: string; deck_id?: string; commander?: string | string[] }) {
   if (!input.text || !input.text.trim()) throw new UserError("Paste a decklist first.");
   if (input.text.length > 200_000) throw new UserError("That list is too long for one import.");
   if (input.deck_id) {
@@ -76,6 +77,7 @@ export async function previewDeckImport(ctx: Ctx, input: { name?: string; text: 
   const merged = mergeEntries(resolved).map((e) => ({ ...e, ...(resolved.find((r) => r.oracle_id === e.oracle_id && r.zone === e.zone) ?? {}), qty: e.qty })) as ImportPreviewPayload["entries"];
   const cards = await cardsByIds(ctx.db, merged.map((e) => e.oracle_id));
   for (const e of merged) e.name = cards.get(e.oracle_id)?.name ?? e.name;
+  const pick = await pickCommanders(ctx, merged, cards, input.commander);
   const deckName = (input.name && input.name.trim()) || guessDeckName(merged) || "Imported deck";
 
   const payload: ImportPreviewPayload = {
@@ -85,6 +87,7 @@ export async function previewDeckImport(ctx: Ctx, input: { name?: string; text: 
     unresolved: unresolvedLines.map((l) => ({ lineNo: l.lineNo, line: l.line, name: l.name, suggestions: sugg[l.name] ?? [] })),
     unparsed: report.filter((r) => r.kind === "unparsed"),
     warnings,
+    commander_note: pick.note,
   };
   const id = newId("imp");
   await ctx.db.prepare(`INSERT INTO import_previews (id, kind, deck_name, deck_id, payload) VALUES (?, 'deck', ?, ?, ?)`).bind(id, deckName, input.deck_id ?? null, JSON.stringify(payload)).run();
@@ -98,11 +101,43 @@ export async function previewDeckImport(ctx: Ctx, input: { name?: string; text: 
     unresolved: payload.unresolved,
     unparsed: payload.unparsed,
     warnings,
+    commander_note: pick.note,
+    commander_candidates: pick.candidates,
     validation,
     next_step: payload.unresolved.length || payload.unparsed.length
       ? "Some lines did not resolve. Fix them and preview again, or commit to import only the resolved cards."
       : "Everything resolved. Commit this preview to save it.",
   };
+}
+
+/**
+ * Many app exports (Mythic Tools, plain text) don't mark the commander. Honor an explicit
+ * choice; otherwise, for an exactly-100-card list whose first line is commander-eligible,
+ * assume that card and say so. Always return the eligible cards so the user can change it.
+ */
+async function pickCommanders(ctx: Ctx, entries: ImportPreviewPayload["entries"], cards: Map<string, Card>, chosen: string | string[] | undefined) {
+  const eligible = (e: { oracle_id: string }) => cards.get(e.oracle_id)?.is_commander_eligible === true;
+  const candidates = entries.filter((e) => e.zone !== "maybe" && eligible(e)).map((e) => e.name);
+  const wanted = (Array.isArray(chosen) ? chosen : chosen ? [chosen] : []).map((x) => String(x).trim()).filter(Boolean);
+  if (wanted.length) {
+    const byKey = await resolveNames(ctx.db, wanted);
+    const ids = new Set(wanted.map((w) => byKey.get(nameKey(w))).filter(Boolean));
+    const missing = wanted.filter((w) => !entries.some((e) => e.oracle_id === byKey.get(nameKey(w))));
+    if (missing.length) throw new UserError(`Not in this list: ${missing.join(", ")}.`);
+    for (const e of entries) {
+      if (ids.has(e.oracle_id)) e.zone = "commander";
+      else if (e.zone === "commander") e.zone = "main";
+    }
+    return { candidates, note: `Commander set to ${wanted.join(" + ")}.` };
+  }
+  if (entries.some((e) => e.zone === "commander")) return { candidates, note: undefined };
+  const total = entries.filter((e) => e.zone !== "maybe").reduce((n, e) => n + e.qty, 0);
+  const first = entries.find((e) => e.zone === "main");
+  if (first && total === 100 && first.qty === 1 && eligible(first)) {
+    first.zone = "commander";
+    return { candidates, note: `No commander was marked, so I used the first card, ${first.name}. Pick a different one if that's wrong.` };
+  }
+  return { candidates, note: "No commander was marked. Pick one from the list." };
 }
 
 function guessDeckName(entries: { zone: Zone; name: string }[]): string | null {

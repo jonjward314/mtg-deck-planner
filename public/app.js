@@ -175,6 +175,7 @@ function openImport(deckId = "", name = "") {
   importForm.reset();
   importForm.elements.deck_id.value = deckId;
   importForm.elements.name.value = name;
+  importForm.elements.commander.value = "";
   document.getElementById("import-title").textContent = deckId ? `Re-import ${name}` : "Import a deck";
   fill(importResult);
   importCommit.hidden = true;
@@ -189,11 +190,17 @@ importForm.addEventListener("submit", async (e) => {
   fill(importResult, h("p", { class: "muted" }, "Checking…"));
   importCommit.hidden = true;
   try {
-    const p = await tool("deck_import_preview", { text: f.text.value, name: f.name.value || undefined, deck_id: f.deck_id.value || undefined });
+    const p = await tool("deck_import_preview", { text: f.text.value, name: f.name.value || undefined, deck_id: f.deck_id.value || undefined, commander: f.commander.value || undefined });
     previewId = p.preview_id;
     const v = p.validation;
     fill(importResult, 
       h("p", {}, h("strong", {}, p.deck_name), ` · ${p.cards_resolved} cards found · `, v.ok ? pill("legal", "ok") : pill(`${v.errors.length} problem(s)`, "bad")),
+      p.commander_note || p.commander_candidates?.length > 1 ? h("div", { class: "card" },
+        p.commander_note ? h("p", { class: "small" }, p.commander_note) : null,
+        p.commander_candidates?.length ? h("label", {}, "Commander",
+          h("select", { onchange: (ev) => { f.commander.value = ev.target.value; importForm.requestSubmit(); } },
+            h("option", { value: "" }, v.commanders.length ? v.commanders.join(" + ") : "Choose…"),
+            p.commander_candidates.filter((n) => !v.commanders.includes(n)).map((n) => h("option", { value: n }, n)))) : null) : null,
       p.unresolved.length ? h("div", {}, h("p", { class: "warn" }, `${p.unresolved.length} line(s) didn't match a card:`), h("ul", { class: "small" }, p.unresolved.map((u) => h("li", {}, `Line ${u.lineNo}: ${u.name}`, u.suggestions.length ? h("span", { class: "muted" }, ` (did you mean ${u.suggestions.join(", ")}?)`) : null)))) : null,
       p.warnings.length ? h("ul", { class: "small warn" }, p.warnings.map((w) => h("li", {}, `Line ${w.lineNo}: ${w.warning}`))) : null,
       v.errors.length ? h("ul", { class: "small bad" }, v.errors.slice(0, 10).map((x) => h("li", {}, x.message))) : null,
