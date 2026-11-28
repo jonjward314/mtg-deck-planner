@@ -9,9 +9,9 @@
 # overrides the Spellbook bulk file location.
 name: Refresh card catalog
 
+# Manual only: the full catalog no longer fits the D1 free plan (500 MB, 100k rows/day), and the
+# app is moving to a self-hosted server whose own timer refreshes it (docs/SELFHOST.md).
 on:
-  schedule:
-    - cron: "17 8 * * 1" # Mondays 08:17 UTC (about 3 AM Eastern), after Scryfall's daily bulk update
   workflow_dispatch: {}
 
 concurrency:
@@ -45,7 +45,7 @@ jobs:
       - name: Build catalog SQL (Scryfall cards and rulings, Spellbook combos, Comprehensive Rules)
         env:
           SPELLBOOK_URL: ${{ vars.SPELLBOOK_URL }}
-        run: npm run cards:build -- --upsert --spellbook "${SPELLBOOK_URL:-auto}" --rules auto --rulings auto
+        run: npm run cards:build -- --upsert --rules auto --rulings auto ${SPELLBOOK_URL:+--spellbook "$SPELLBOOK_URL"}
       - name: Make sure the schema is current
         run: npx wrangler d1 migrations apply mtg-deck-planner-db --remote
       - name: Load into D1
