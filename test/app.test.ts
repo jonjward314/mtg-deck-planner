@@ -176,6 +176,20 @@ test("pools: ManaBox CSV import, owned counts, stats, search, fits commander", a
   await call("pool_delete", { pool_id: wish.pool_id, confirm: true });
 });
 
+test("pools: Mythic Tools text export, foreign-language names resolve by printing", async () => {
+  const pool = await call("pool_create", { name: "Mythic export" });
+  const isl = byName("Island");
+  // Same shape as a Mythic Tools export: "qty Name (SET) number", duplicates allowed.
+  const text = [`1 アイランド (TST) ${isl.collector_number}`, `2 Burn Bolt (TST) ${byName("Burn Bolt").collector_number}`, `1 Burn Bolt (TST) ${byName("Burn Bolt").collector_number}`].join("\n");
+  const imp = await call("pool_import", { pool_id: pool.pool_id, text });
+  assert.equal(imp.format, "text");
+  assert.equal(imp.rows_imported, 3);
+  assert.equal(imp.unresolved.length, 0);
+  const stats = await call("pool_stats", { pool_ids: [pool.pool_id] });
+  assert.equal(stats.totals.copies, 4);
+  await call("pool_delete", { pool_id: pool.pool_id, confirm: true });
+});
+
 test("built decks count as owned", async () => {
   await call("deck_update", { deck_id: deckId, is_built: true });
   const bolt = await call("card_get", { card: "Burn Bolt" });

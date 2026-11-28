@@ -299,7 +299,9 @@ function poolCard(p) {
 async function uploadPool(poolId, file, replace, status) {
   const text = await file.text();
   const lines = text.split(/\r?\n/);
-  const isCsv = /\.csv$/i.test(file.name) || (lines[0] ?? "").split(",").length > 2;
+  // A CSV header has commas and doesn't start with a quantity; a text list ("2 Name (SET) 12") does.
+  const first = lines[0] ?? "";
+  const isCsv = /\.csv$/i.test(file.name) || (first.includes(",") && !/^\s*\d+x?\s/i.test(first));
   const header = isCsv ? lines.shift() : null;
   // A quoted field may contain a newline; keep chunking on line counts but re-join any
   // line that leaves a quote open.
