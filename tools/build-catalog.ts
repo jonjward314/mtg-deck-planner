@@ -2,7 +2,10 @@
 // Commander Spellbook combos. Runs on a machine that can reach Scryfall (the owner's PC);
 // nothing private is involved, only public card data.
 //
-//   npm run cards:build -- [--oracle FILE|auto] [--default FILE|auto] [--spellbook FILE] [--out build/catalog]
+//   npm run cards:build -- [--oracle FILE|auto] [--default FILE|auto] [--spellbook FILE] [--out build/catalog] [--upsert]
+//
+// --upsert (used by the weekly refresh) updates rows in place instead of emptying the
+// tables first, so the live site keeps working while the load runs.
 //
 // FILE can be .json, .jsonl or either one .gz-compressed. "auto" downloads the current
 // Scryfall bulk file. Then load it with: npm run cards:load:remote
@@ -39,12 +42,16 @@ class SqlWriter {
   private fileNo = 0;
   private rows: string[] = [];
   private rowBytes = 0;
-  constructor(private dir: string, private prefix: string, private head: string) {}
+  constructor(private dir: string, private prefix: string, private head: string, private preamble = "") {}
   private open() {
     this.file?.end();
     this.fileNo++;
     this.file = createWriteStream(join(this.dir, `${this.prefix}_${String(this.fileNo).padStart(3, "0")}.sql`));
     this.fileBytes = 0;
+    if (this.fileNo === 1 && this.preamble) {
+      this.file.write(this.preamble);
+      this.fileBytes += this.preamble.length;
+    }
   }
   private flush() {
     if (!this.rows.length) return;
@@ -181,24 +188,29 @@ async function main() {
   if (existsSync(out)) for (const f of readdirSync(out)) if (f.endsWith(".sql")) rmSync(join(out, f));
   mkdirSync(out, { recursive: true });
 
+  const upsert = process.argv.includes("--upsert");
   const reset = createWriteStream(join(out, "000_reset.sql"));
   reset.write(
-    [
-      "DELETE FROM cards_fts;",
-      "DELETE FROM cards;",
-      "DELETE FROM printings;",
-      "DELETE FROM card_names;",
-      ...(spellbookSrc ? ["DELETE FROM combo_cards;", "DELETE FROM combos;"] : []),
-      "",
-    ].join("\n"),
+    upsert
+      ? "-- upsert mode: rows are replaced in place\nSELECT 1;\n"
+      : [
+          "DELETE FROM cards_fts;",
+          "DELETE FROM cards;",
+          "DELETE FROM printings;",
+          "DELETE FROM card_names;",
+          ...(spellbookSrc ? ["DELETE FROM combo_cards;", "DELETE FROM combos;"] : []),
+          "",
+        ].join("\n"),
   );
   await new Promise<void>((r) => reset.end(r));
+  const verb = upsert ? "INSERT OR REPLACE" : "INSERT";
 
   const cardsW = new SqlWriter(out, "100_cards",
-    "INSERT INTO cards (oracle_id,name,mv,type_line,color_identity,colors,legalities_commander,oracle_text,keywords,pow,tou,loy,price_usd,price_eur,price_tix,is_commander_eligible,is_game_changer,card)");
-  const ftsW = new SqlWriter(out, "200_fts", "INSERT INTO cards_fts (oracle_id,name,oracle_text)");
+    `${verb} INTO cards (oracle_id,name,mv,type_line,color_identity,colors,legalities_commander,oracle_text,keywords,pow,tou,loy,price_usd,price_eur,price_tix,is_commander_eligible,is_game_changer,card)`);
+  // FTS has no unique key, so it is rebuilt in one file even in upsert mode.
+  const ftsW = new SqlWriter(out, "200_fts", "INSERT INTO cards_fts (oracle_id,name,oracle_text)", upsert ? "DELETE FROM cards_fts;\n" : "");
   const namesW = new SqlWriter(out, "300_names", "INSERT OR IGNORE INTO card_names (name_key,oracle_id,kind)");
-  const printW = new SqlWriter(out, "400_printings", "INSERT OR IGNORE INTO printings (oracle_id,scryfall_id,set_code,set_name,collector_number,rarity,prices,released_at)");
+  const printW = new SqlWriter(out, "400_printings", `${upsert ? "INSERT OR REPLACE" : "INSERT OR IGNORE"} INTO printings (oracle_id,scryfall_id,set_code,set_name,collector_number,rarity,prices,released_at)`);
 
   const known = new Set<string>();
   const nameSeen = new Set<string>();
@@ -246,7 +258,7 @@ async function main() {
 
   let comboCount = 0;
   if (spellbookSrc) {
-    const combosW = new SqlWriter(out, "500_combos", "INSERT OR IGNORE INTO combos (id,identity,card_count,uses,requires,produces,prerequisites,steps,mana_needed,bracket_tag,popularity,is_win)");
+    const combosW = new SqlWriter(out, "500_combos", `${upsert ? "INSERT OR REPLACE" : "INSERT OR IGNORE"} INTO combos (id,identity,card_count,uses,requires,produces,prerequisites,steps,mana_needed,bracket_tag,popularity,is_win)`);
     const linkW = new SqlWriter(out, "510_combo_cards", "INSERT OR IGNORE INTO combo_cards (combo_id,oracle_id)");
     console.log(`Reading combos from ${spellbookSrc}`);
     for await (const v of variants(spellbookSrc)) {

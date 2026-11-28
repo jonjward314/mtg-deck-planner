@@ -34,6 +34,18 @@ npm run cards:load:remote
 
 To check the result, open the site. The footer shows the card count and the snapshot date.
 
+## 2b. Weekly automatic refresh (GitHub Actions)
+
+`.github/workflows/refresh-catalog.yml` rebuilds the catalog from Scryfall every Monday and loads it into D1 with `--upsert`, so cards are updated in place and searches keep working during the load. New sets resolve without running anything on the PC.
+
+One-time setup, done by the owner (never paste the token anywhere else):
+
+1. Cloudflare dashboard > My Profile > API Tokens > Create Token > Custom token. Permission: **Account > D1 > Edit**, limited to this account. Create it and copy it once.
+2. GitHub > this repo > Settings > Secrets and variables > Actions > New repository secret. Name `CLOUDFLARE_API_TOKEN`, value the token.
+3. Optional: a repository variable `SPELLBOOK_URL` pointing at a Commander Spellbook `variants.json` bulk file, to refresh combos too.
+
+To load right away (including the first load, instead of section 2), open Actions > Refresh card catalog > Run workflow. The last step prints the card, printing and combo counts.
+
 ## 3. Connect Claude (MCP)
 
 1. In Zero Trust, open **Access → Applications → mtg-deck-planner**. Enable **Managed OAuth** (sometimes listed as OAuth for MCP clients). Allow the redirect URL `https://claude.ai/api/mcp/auth_callback`.
