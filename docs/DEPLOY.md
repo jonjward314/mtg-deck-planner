@@ -19,7 +19,7 @@ The custom domain route is in `wrangler.toml`, so the first deploy attaches `mtg
 
 ## 2. Load the card catalog (on wnet-aeolian)
 
-Scryfall can't be reached from the cloud build. Run this on the PC, from a clone of the repo:
+Scryfall can't be reached from the cloud build. Run this on the PC, from a clone of the repo. Wrangler needs Node.js 22.12 or newer.
 
 ```powershell
 npm install
