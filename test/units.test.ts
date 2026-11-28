@@ -89,3 +89,23 @@ test("Access JWT: valid token passes; wrong aud, expired, tampered and missing f
     globalThis.fetch = realFetch;
   }
 });
+
+test("weekly refresh (--upsert) updates the catalog in place without emptying it", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { dirname, join } = await import("node:path");
+  const { buildTestDb } = await import("./helpers.js");
+  const { db, outDir } = buildTestDb();
+  db.exec("PRAGMA foreign_keys = ON");
+  const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+  const before = Object.fromEntries(["cards", "cards_fts", "printings", "card_names", "combos", "combo_cards"].map((t) => [t, count(t)]));
+  const dir = dirname(outDir);
+  const upDir = join(dir, "up");
+  const root = new URL("..", import.meta.url).pathname;
+  execFileSync(process.execPath, ["--import", "tsx", join(root, "tools/build-catalog.ts"), "--oracle", join(dir, "oracle.jsonl"), "--default", join(dir, "default.json"), "--spellbook", join(dir, "variants.jsonl"), "--out", upDir, "--upsert"], { cwd: root, stdio: "pipe" });
+  const reset = readFileSync(join(upDir, "000_reset.sql"), "utf8");
+  assert.doesNotMatch(reset, /DELETE/);
+  for (const f of readdirSync(upDir).filter((x) => x.endsWith(".sql")).sort()) db.exec(readFileSync(join(upDir, f), "utf8"));
+  for (const [t, n] of Object.entries(before)) assert.equal(count(t), n, `${t} count changed after upsert`);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM catalog_snapshots WHERE is_current = 1").get() as { n: number }).n, 1);
+});
