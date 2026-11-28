@@ -33,9 +33,10 @@ Services:
 |---|---|
 | `mtg-deck-planner.service` | the site, API and MCP server |
 | `mtg-refresh.timer` | catalog refresh, Mondays 03:17 |
+| `mtg-autodeploy.timer` | deploy on push: every 2 minutes, pulls new commits on `main`, runs the tests, backs up, migrates and restarts. A commit that fails tests or doesn't start is skipped and the running version stays |
 | `mtg-backup.timer` | nightly backup to `/var/lib/mtg-deck-planner/backups` (keeps 14) |
 
-Logs: `journalctl -u mtg-deck-planner -f`. Refresh now: `sudo systemctl start mtg-refresh`.
+Logs: `journalctl -u mtg-deck-planner -f`; deploys: `journalctl -u mtg-autodeploy`. Refresh now: `sudo systemctl start mtg-refresh`.
 
 ## 3. Bring your decks and collection over from D1 (one time)
 

@@ -4,7 +4,8 @@
 #
 # Sets up: Node 22, the app in /opt/mtg-deck-planner, its database in /var/lib/mtg-deck-planner,
 # systemd services for the app (127.0.0.1:8787), a weekly catalog refresh, nightly backups, and
-# cloudflared. It does not open any ports. Re-running it is safe and updates the app.
+# cloudflared, and deploy-on-push (every push to main is tested and deployed within ~2 minutes).
+# It does not open any ports. Re-running it is safe and updates the app.
 set -euo pipefail
 
 REPO="${REPO:-https://github.com/jonjward314/mtg-deck-planner.git}"
@@ -40,7 +41,7 @@ sudo chmod 750 "$DATA"
 say "App code ($BRANCH)"
 if [ -d "$APP/.git" ]; then
   sudo -u "$SVC_USER" git -C "$APP" fetch -q origin "$BRANCH"
-  sudo -u "$SVC_USER" git -C "$APP" checkout -q -B "$BRANCH" "origin/$BRANCH"
+  sudo -u "$SVC_USER" git -C "$APP" checkout -q --detach "origin/$BRANCH"
 else
   sudo chown "$SVC_USER:$SVC_USER" "$APP"
   sudo -u "$SVC_USER" git clone -q --branch "$BRANCH" "$REPO" "$APP"
@@ -124,8 +125,30 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+sudo tee /etc/systemd/system/mtg-autodeploy.service >/dev/null <<UNIT
+[Unit]
+Description=MTG Deck Planner deploy-on-push (pull $BRANCH, test, migrate, restart)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=APP=$APP DATA=$DATA BRANCH=$BRANCH SVC_USER=$SVC_USER
+ExecStart=/bin/bash $APP/selfhost/autodeploy.sh
+UNIT
+sudo tee /etc/systemd/system/mtg-autodeploy.timer >/dev/null <<UNIT
+[Unit]
+Description=Check GitHub for new commits every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 sudo systemctl daemon-reload
-sudo systemctl enable --now mtg-deck-planner.service mtg-refresh.timer mtg-backup.timer >/dev/null
+sudo systemctl enable --now mtg-deck-planner.service mtg-refresh.timer mtg-backup.timer mtg-autodeploy.timer >/dev/null
 sudo systemctl restart mtg-deck-planner.service
 
 cards=$(sqlite3 "file:$DATA/mtg.sqlite?mode=ro" "SELECT COUNT(*) FROM cards" 2>/dev/null || echo 0)
