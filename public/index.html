@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Deck Planner</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Deck Planner</h1>
+    <span id="me" class="muted small"></span>
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" data-tab="decks" aria-current="page">Decks</button>
+    <button type="button" data-tab="search">Search</button>
+    <button type="button" data-tab="pools">My cards</button>
+    <button type="button" data-tab="proposals">Proposals</button>
+  </nav>
+
+  <main id="view" tabindex="-1"></main>
+
+  <footer class="muted small" id="footer"></footer>
+
+  <dialog id="import-dialog" aria-labelledby="import-title" closedby="none">
+    <h1 id="import-title">Import a deck</h1>
+    <form id="import-form">
+      <label>Deck name (optional)<input name="name" autocomplete="off"></label>
+      <label>Decklist
+        <textarea name="text" rows="12" required placeholder="1 Kefka, Court Mage (FIN) 231 &lt;- Commander&#10;1 Sol Ring&#10;..."></textarea>
+      </label>
+      <input type="hidden" name="deck_id">
+      <input type="hidden" name="commander">
+      <div id="import-result" aria-live="polite"></div>
+      <div class="row end">
+        <button type="button" value="cancel" data-close>Cancel</button>
+        <button type="submit" name="step" value="preview">Preview</button>
+        <button type="button" id="import-commit" class="primary" hidden>Save deck</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <h1 id="confirm-title">Are you sure?</h1>
+    <p id="confirm-body"></p>
+    <form method="dialog" class="row end">
+      <button value="" autofocus>Cancel</button>
+      <button value="ok" class="danger" id="confirm-ok">Confirm</button>
+    </form>
+  </dialog>
+</body>
+</html>

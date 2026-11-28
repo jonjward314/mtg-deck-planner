@@ -1,0 +1,36 @@
+# MTG Deck Planner: one Cloudflare Worker serving the site, the JSON API (/api/*)
+# and the MCP server (/mcp), with decks, card pools and the card catalog in D1.
+# Cloudflare Access (app "mtg-deck-planner", policy "Owner only") sits in front of the
+# whole hostname; the Worker also verifies the Access JWT itself (src/access.ts).
+name = "mtg-deck-planner"
+account_id = "7ef521bc4d51ffec01f0c8d0f654cb43"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "mtg-deck-planner.wardtechnet.com", custom_domain = true }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+run_worker_first = ["/api/*", "/mcp", "/mcp/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mtg-deck-planner-db"
+database_id = "f7edab12-0a94-4600-b181-7cfccd2fc29b"
+migrations_dir = "migrations"
+
+[vars]
+# Not secrets: the Access application audience tag and the team domain, used to
+# verify the Cf-Access-Jwt-Assertion header on every request.
+ACCESS_AUD = "02d77316bce9110d58171d0fcc323d419199e78227c2af722b292fe0c0a9740e"
+ACCESS_TEAM_DOMAIN = "sparkling-mountain-9592.cloudflareaccess.com"
+
+[observability]
+enabled = true
