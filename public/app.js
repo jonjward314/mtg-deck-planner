@@ -197,10 +197,7 @@ importForm.addEventListener("submit", async (e) => {
       h("p", {}, h("strong", {}, p.deck_name), ` · ${p.cards_resolved} cards found · `, v.ok ? pill("legal", "ok") : pill(`${v.errors.length} problem(s)`, "bad")),
       p.commander_note || p.commander_candidates?.length > 1 ? h("div", { class: "card" },
         p.commander_note ? h("p", { class: "small" }, p.commander_note) : null,
-        p.commander_candidates?.length ? h("label", {}, "Commander",
-          h("select", { onchange: (ev) => { f.commander.value = ev.target.value; importForm.requestSubmit(); } },
-            h("option", { value: "" }, v.commanders.length ? v.commanders.join(" + ") : "Choose…"),
-            p.commander_candidates.filter((n) => !v.commanders.includes(n)).map((n) => h("option", { value: n }, n)))) : null) : null,
+        p.commander_candidates?.length ? commanderPickers(p.commander_candidates, v.commanders, (names) => { f.commander.value = names.join("\n"); importForm.requestSubmit(); }) : null) : null,
       p.unresolved.length ? h("div", {}, h("p", { class: "warn" }, `${p.unresolved.length} line(s) didn't match a card:`), h("ul", { class: "small" }, p.unresolved.map((u) => h("li", {}, `Line ${u.lineNo}: ${u.name}`, u.suggestions.length ? h("span", { class: "muted" }, ` (did you mean ${u.suggestions.join(", ")}?)`) : null)))) : null,
       p.warnings.length ? h("ul", { class: "small warn" }, p.warnings.map((w) => h("li", {}, `Line ${w.lineNo}: ${w.warning}`))) : null,
       v.errors.length ? h("ul", { class: "small bad" }, v.errors.slice(0, 10).map((x) => h("li", {}, x.message))) : null,
@@ -211,6 +208,17 @@ importForm.addEventListener("submit", async (e) => {
     fill(importResult, errorBox(err));
   }
 });
+/** Commander plus an optional second commander (partners, backgrounds). */
+function commanderPickers(candidates, current, apply) {
+  const sel = (label, value, allowNone) => h("label", {}, label,
+    h("select", { onchange: () => apply([a.value, b.value].filter(Boolean)) },
+      allowNone ? h("option", { value: "" }, "None") : h("option", { value: "", disabled: true, selected: !value }, "Choose…"),
+      candidates.map((n) => h("option", { value: n, selected: n === value }, n))));
+  const a = sel("Commander", current[0], false).querySelector("select");
+  const b = sel("Second commander (partner or background)", current[1], true).querySelector("select");
+  return h("div", {}, a.parentElement, b.parentElement);
+}
+
 importCommit.addEventListener("click", async () => {
   importCommit.disabled = true;
   try {

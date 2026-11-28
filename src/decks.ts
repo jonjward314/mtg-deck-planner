@@ -135,9 +135,29 @@ async function pickCommanders(ctx: Ctx, entries: ImportPreviewPayload["entries"]
   const first = entries.find((e) => e.zone === "main");
   if (first && total === 100 && first.qty === 1 && eligible(first)) {
     first.zone = "commander";
+    // A pair listed first: "Partner with" each other, or both with a pairing keyword.
+    const mains = entries.filter((e) => e.zone === "main");
+    const second = mains[0];
+    if (second && second.qty === 1 && pairsWith(cards.get(first.oracle_id), cards.get(second.oracle_id))) {
+      second.zone = "commander";
+      return { candidates, note: `No commander was marked, so I used the first two cards as a pair: ${first.name} and ${second.name}. Pick a different one if that's wrong.` };
+    }
     return { candidates, note: `No commander was marked, so I used the first card, ${first.name}. Pick a different one if that's wrong.` };
   }
   return { candidates, note: "No commander was marked. Pick one from the list." };
+}
+
+const PAIRING = /\b(Partner|Friends forever|Doctor's companion)\b/i;
+/** Whether two cards can share the command zone (validation still has the final word). */
+function pairsWith(a: Card | undefined, b: Card | undefined): boolean {
+  if (!a || !b) return false;
+  const named = (x: Card, y: Card) => new RegExp(`Partner with ${y.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(x.oracle_text);
+  if (named(a, b) || named(b, a)) return true;
+  if (/Choose a Background/i.test(a.oracle_text) && /\bBackground\b/.test(b.type_line)) return true;
+  if (/Choose a Background/i.test(b.oracle_text) && /\bBackground\b/.test(a.type_line)) return true;
+  const kw = (x: Card) => (x.oracle_text.match(PAIRING)?.[1] ?? "").toLowerCase();
+  const ka = kw(a);
+  return ka !== "" && ka === kw(b) && !/Partner with/i.test(a.oracle_text) && !/Partner with/i.test(b.oracle_text);
 }
 
 function guessDeckName(entries: { zone: Zone; name: string }[]): string | null {

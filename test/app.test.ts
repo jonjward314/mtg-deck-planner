@@ -13,7 +13,7 @@ const call = (name: string, args: Record<string, unknown> = {}) => runTool(ctx, 
 test("catalog builder: cards, skipped tokens, names, printings, combos, snapshot", async () => {
   const status = await call("catalog_status");
   assert.equal(status.ready, true);
-  assert.equal(status.cards, 12, "token layout is skipped");
+  assert.equal(status.cards, 14, "token layout is skipped");
   const names = db.prepare("SELECT name_key, kind FROM card_names WHERE name_key IN ('fire test','fire test // ice test')").all() as { kind: string }[];
   assert.deepEqual(names.map((r) => r.kind).sort(), ["face", "name"]);
   const p = db.prepare("SELECT set_code, collector_number FROM printings LIMIT 1").get() as { set_code: string };
@@ -81,6 +81,15 @@ test("import: unmarked commander is assumed from the first line, and can be chan
   assert.match(short.commander_note, /Pick one/);
   const chosen = await call("deck_import_preview", { text: "1 Vexa, Test Tyrant\n1 Island\n", commander: "Vexa, Test Tyrant" });
   assert.deepEqual(chosen.validation.commanders, ["Vexa, Test Tyrant"]);
+});
+
+test("import: an unmarked partner pair listed first becomes both commanders", async () => {
+  const text = "1 Pip, Test Wanderer\n1 Tam, Test Gardener\n98 Island\n";
+  const p = await call("deck_import_preview", { text });
+  assert.deepEqual([...p.validation.commanders].sort(), ["Pip, Test Wanderer", "Tam, Test Gardener"]);
+  assert.match(p.commander_note, /pair/);
+  const chosen = await call("deck_import_preview", { text, commander: ["Tam, Test Gardener", "Pip, Test Wanderer"] });
+  assert.equal(chosen.validation.commanders.length, 2);
 });
 
 test("deck_get: owned/missing, analysis with odds, combos near miss", async () => {

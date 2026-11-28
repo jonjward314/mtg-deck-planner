@@ -91,6 +91,8 @@ export const FIXTURE = [
     ],
   },
   card("Banned Test Card", { type_line: "Sorcery", mana_cost: "{B}", cmc: 1, colors: ["B"], color_identity: ["B"], legalities: { commander: "banned" } }),
+  card("Pip, Test Wanderer", { type_line: "Legendary Creature — Halfling", mana_cost: "{W}", cmc: 1, colors: ["W"], color_identity: ["W"], power: "1", toughness: "2", oracle_text: "Partner with Tam, Test Gardener (When this creature enters, target player may put Tam into their hand from their library, then shuffle.)" }),
+  card("Tam, Test Gardener", { type_line: "Legendary Creature — Halfling", mana_cost: "{G}", cmc: 1, colors: ["G"], color_identity: ["G"], power: "1", toughness: "1", oracle_text: "Partner with Pip, Test Wanderer (When this creature enters, target player may put Pip into their hand from their library, then shuffle.)" }),
   card("Treasure Test Token", { layout: "token", type_line: "Token Artifact — Treasure" }),
 ];
 
