@@ -17,6 +17,7 @@ A private Commander deck planner at **https://mtg-deck-planner.wardtechnet.com**
   - Curve, roles and mana base.
   - Exact hypergeometric draw odds.
   - Commander Spellbook combos that are complete or one card away. Template requirements stay visible.
+  - Comprehensive Rules search (`rules_search`, `rule_get`) with rule numbers to cite, and official card rulings in `card_get`.
 - **Proposals:** you or the AI propose adds and cuts, each with a reason. You see validation plus before/after metrics, then apply or reject.
 - **Card pools:**
   - Upload CSV exports from ManaBox, Moxfield, Archidekt, Deckbox or Dragon Shield, or a plain list. Big files upload in chunks.
@@ -31,7 +32,7 @@ A private Commander deck planner at **https://mtg-deck-planner.wardtechnet.com**
 phone / laptop ──► Cloudflare Access (owner only) ──► Worker ─┬─ /            static UI (public/)
 AI assistant ────► Access Managed OAuth ─────────────►        ├─ /api/tools/* JSON API for the UI
                                                               ├─ /mcp         MCP (JSON-RPC, Streamable HTTP)
-                                                              └─ D1: cards, printings, combos, decks, pools, proposals, audit
+                                                              └─ D1: cards, printings, rulings, rules, combos, decks, pools, proposals, audit
 ```
 
 - `src/tools.ts` is a single tool registry. The web UI and the MCP server both call it, so they behave the same.
@@ -56,4 +57,4 @@ npx wrangler dev --local-upstream localhost:8787
 
 Your collection and decks live only in D1, behind Access. Tests use made-up cards. Don't commit exports, decklists or anything from `data/`. The `.gitignore` already excludes `data/` and `build/`.
 
-Card data comes from [Scryfall](https://scryfall.com) and combos from [Commander Spellbook](https://commanderspellbook.com). Magic: The Gathering is © Wizards of the Coast. This is an unofficial private tool.
+Card data and rulings come from [Scryfall](https://scryfall.com), the Comprehensive Rules from Wizards of the Coast, and combos from [Commander Spellbook](https://commanderspellbook.com). Magic: The Gathering is © Wizards of the Coast. This is an unofficial private tool.

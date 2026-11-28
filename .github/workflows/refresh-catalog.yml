@@ -4,8 +4,9 @@
 #
 # Needs one repository secret, CLOUDFLARE_API_TOKEN: an API token limited to
 # "Account > D1 > Edit" on this account. Add it in GitHub under Settings > Secrets and
-# variables > Actions. Optional repository variable SPELLBOOK_URL: a Commander Spellbook
-# variants bulk file; when unset, combos are left as they are.
+# variables > Actions. Each run also downloads Commander Spellbook's combos, Scryfall's
+# rulings and the current Comprehensive Rules. Optional repository variable SPELLBOOK_URL
+# overrides the Spellbook bulk file location.
 name: Refresh card catalog
 
 on:
@@ -41,16 +42,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Download Spellbook combos (optional)
-        if: ${{ vars.SPELLBOOK_URL != '' }}
-        run: curl -fsSL --retry 3 -o build-spellbook.json "${{ vars.SPELLBOOK_URL }}"
-      - name: Build catalog SQL from Scryfall
-        run: |
-          if [ -f build-spellbook.json ]; then
-            npm run cards:build -- --upsert --spellbook build-spellbook.json
-          else
-            npm run cards:build -- --upsert
-          fi
+      - name: Build catalog SQL (Scryfall cards and rulings, Spellbook combos, Comprehensive Rules)
+        env:
+          SPELLBOOK_URL: ${{ vars.SPELLBOOK_URL }}
+        run: npm run cards:build -- --upsert --spellbook "${SPELLBOOK_URL:-auto}" --rules auto --rulings auto
       - name: Make sure the schema is current
         run: npx wrangler d1 migrations apply mtg-deck-planner-db --remote
       - name: Load into D1
@@ -58,4 +53,5 @@ jobs:
       - name: Report counts
         run: |
           npx wrangler d1 execute mtg-deck-planner-db --remote --command \
-            "SELECT (SELECT COUNT(*) FROM cards) AS cards, (SELECT COUNT(*) FROM printings) AS printings, (SELECT COUNT(*) FROM combos) AS combos, (SELECT id FROM catalog_snapshots WHERE is_current = 1) AS snapshot"
+            "SELECT (SELECT COUNT(*) FROM cards) AS cards, (SELECT COUNT(*) FROM printings) AS printings, (SELECT COUNT(*) FROM combos) AS combos, (SELECT COUNT(*) FROM rules) AS rules, (SELECT COUNT(*) FROM rulings) AS rulings, (SELECT value FROM catalog_meta WHERE key = 'rules_effective') AS rules_effective, (SELECT id FROM catalog_snapshots WHERE is_current = 1) AS snapshot"
+          npx wrangler d1 info mtg-deck-planner-db

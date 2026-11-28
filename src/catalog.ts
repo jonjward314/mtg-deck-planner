@@ -1,5 +1,6 @@
 // Card catalog on D1: lookups by id, name and Scryfall printing id, and Scryfall-syntax
 // search compiled by the vendored mtg-edh-mcp query compiler.
+import { catalogMeta, rulingsFor } from "./rules.js";
 import type { Card, Printing } from "../vendor/mtg-edh-mcp/src/types/index.js";
 import { StructuredError } from "../vendor/mtg-edh-mcp/src/types/index.js";
 import { parseQuery } from "../vendor/mtg-edh-mcp/src/query/index.js";
@@ -102,7 +103,7 @@ export async function suggestNames(db: D1Database, name: string, limit = 3): Pro
   return (results ?? []).map((r) => r.name);
 }
 
-export async function getCard(db: D1Database, idOrName: string): Promise<(Card & { owned: number }) | null> {
+export async function getCard(db: D1Database, idOrName: string): Promise<(Card & { owned: number; rulings: { date: string | null; source: string | null; text: string }[] }) | null> {
   let id: string | undefined = idOrName;
   let row = await db.prepare(`SELECT card, ${OWNED_QTY_SQL} AS owned FROM cards WHERE oracle_id = ?`).bind(id).first<{ card: string; owned: number }>();
   if (!row) {
@@ -125,7 +126,7 @@ export async function getCard(db: D1Database, idOrName: string): Promise<(Card &
     prices: JSON.parse(p.prices || "{}"),
     released_at: p.released_at ?? undefined,
   }));
-  return { ...card, printings, owned: row.owned };
+  return { ...card, printings, owned: row.owned, rulings: await rulingsFor(db, card.oracle_id) };
 }
 
 export interface SearchOptions {
@@ -210,10 +211,16 @@ export async function searchCards(db: D1Database, query: string, opts: SearchOpt
 export async function catalogStatus(db: D1Database) {
   const snapshot = await db.prepare(`SELECT * FROM catalog_snapshots WHERE is_current = 1 ORDER BY loaded_at DESC LIMIT 1`).first();
   const cards = await db.prepare(`SELECT COUNT(*) AS n FROM cards`).first<{ n: number }>();
+  const meta = await catalogMeta(db);
   return {
     snapshot: snapshot ?? null,
     cards: cards?.n ?? 0,
+    rules_effective: meta.rules_effective || null,
+    rules: Number(meta.rules_count ?? 0),
+    rulings: Number(meta.rulings_count ?? 0),
+    combos: Number(meta.combos_count ?? 0),
+    built_at: meta.built_at ?? null,
     ready: (cards?.n ?? 0) > 0,
-    attribution: "Card data from Scryfall (scryfall.com). Magic: The Gathering is (c) Wizards of the Coast. This is an unofficial private tool.",
+    attribution: "Card data and rulings from Scryfall (scryfall.com). Combos from Commander Spellbook (commanderspellbook.com). Comprehensive Rules from Wizards of the Coast. Magic: The Gathering is (c) Wizards of the Coast. This is an unofficial private tool.",
   };
 }

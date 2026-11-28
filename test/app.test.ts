@@ -235,3 +235,41 @@ test("MCP: initialize, tools/list, tools/call, errors as tool results", async ()
   const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202);
 });
+
+test("rules: parsed from the real file layout, searchable, with glossary and rulings", async () => {
+  const status = await call("catalog_status");
+  assert.equal(status.rules_effective, "November 14, 2026");
+  assert.ok(status.rules >= 15, `rules counted (${status.rules})`);
+  assert.equal(status.rulings, 2, "rulings for unknown cards are dropped");
+
+  // Body, not the table of contents: section 903 has its title and children.
+  const sec = await call("rule_get", { rule: "903" });
+  assert.equal(sec.rule.title, "Commander");
+  assert.deepEqual(sec.children.map((c: any) => c.id), ["903.3", "903.9"], "903.10a has parent 903.10, which this cut-down file lacks");
+
+  const partner = await call("rule_get", { rule: "702.124" });
+  assert.equal(partner.rule.text, "Partner");
+  assert.deepEqual(partner.children.map((c: any) => c.id), ["702.124a", "702.124b"]);
+  assert.match(partner.children[1].text, /Example: Pip and Tam/, "example lines stay with their rule");
+  assert.ok(partner.see_also.includes("903"));
+
+  const term = await call("rule_get", { rule: "partner" });
+  assert.equal(term.rule.kind, "glossary");
+  await assert.rejects(call("rule_get", { rule: "Bogus term" }), UserError);
+
+  const dmg = await call("rules_search", { query: "How much commander damage loses the game?" });
+  assert.equal(dmg.results[0].id, "903.10a", "best match first");
+  const dies = await call("rules_search", { query: "my commander would go to the graveyard" });
+  assert.ok(dies.results.some((r: any) => r.id === "903.9"));
+  const kw = await call("rules_search", { query: "Partner" });
+  assert.equal(kw.results[0].kind, "glossary", "exact glossary term first");
+  assert.ok(kw.results.some((r: any) => r.id === "702.124a"), "subrules are titled by their keyword");
+  const byNum = await call("rules_search", { query: "903.9" });
+  assert.equal(byNum.rule.id, "903.9");
+  // FTS syntax in user input is neutralized.
+  const weird = await call("rules_search", { query: 'partner" OR NEAR(' });
+  assert.ok(weird.results.length > 0);
+
+  const card = await call("card_get", { card: "Vexa, Test Tyrant" });
+  assert.deepEqual(card.rulings.map((r: any) => r.date), ["2026-01-02", "2026-02-03"]);
+});

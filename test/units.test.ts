@@ -98,14 +98,48 @@ test("weekly refresh (--upsert) updates the catalog in place without emptying it
   const { db, outDir } = buildTestDb();
   db.exec("PRAGMA foreign_keys = ON");
   const count = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
-  const before = Object.fromEntries(["cards", "cards_fts", "printings", "card_names", "combos", "combo_cards"].map((t) => [t, count(t)]));
+  const before = Object.fromEntries(["cards", "cards_fts", "printings", "card_names", "combos", "combo_cards", "rules", "rules_fts", "rulings"].map((t) => [t, count(t)]));
   const dir = dirname(outDir);
   const upDir = join(dir, "up");
   const root = new URL("..", import.meta.url).pathname;
-  execFileSync(process.execPath, ["--import", "tsx", join(root, "tools/build-catalog.ts"), "--oracle", join(dir, "oracle.jsonl"), "--default", join(dir, "default.json"), "--spellbook", join(dir, "variants.jsonl"), "--out", upDir, "--upsert"], { cwd: root, stdio: "pipe" });
+  execFileSync(process.execPath, ["--import", "tsx", join(root, "tools/build-catalog.ts"), "--oracle", join(dir, "oracle.jsonl"), "--default", join(dir, "default.json"), "--spellbook", join(dir, "variants.jsonl"), "--rules", join(dir, "rules.txt"), "--rulings", join(dir, "rulings.json"), "--out", upDir, "--upsert"], { cwd: root, stdio: "pipe" });
   const reset = readFileSync(join(upDir, "000_reset.sql"), "utf8");
   assert.doesNotMatch(reset, /DELETE/);
   for (const f of readdirSync(upDir).filter((x) => x.endsWith(".sql")).sort()) db.exec(readFileSync(join(upDir, f), "utf8"));
   for (const [t, n] of Object.entries(before)) assert.equal(count(t), n, `${t} count changed after upsert`);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM catalog_snapshots WHERE is_current = 1").get() as { n: number }).n, 1);
+});
+
+test("Spellbook's official bulk shape streams without loading the file as one string", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { readFileSync, readdirSync, writeFileSync } = await import("node:fs");
+  const { gzipSync } = await import("node:zlib");
+  const { dirname, join } = await import("node:path");
+  const { buildTestDb, byName } = await import("./helpers.js");
+  const { db, outDir } = buildTestDb();
+  const dir = dirname(outDir);
+  const a = byName("Loop Engine");
+  const b = byName("Loop Partner");
+  const variant = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    status: "OK",
+    identity: "UB",
+    uses: [{ card: { name: a.name, oracleId: a.oracle_id }, quantity: 1, zoneLocations: ["B"] }, { card: { name: b.name, oracleId: b.oracle_id }, quantity: 1, zoneLocations: ["B"] }],
+    requires: [{ template: { name: "A {tricky} \"template\" ]}" }, quantity: 1 }],
+    produces: [{ feature: { name: "Infinite mana" } }],
+    description: 'Step 1: "quote" {brace} [bracket] \\ backslash',
+    legalities: { commander: true },
+    ...extra,
+  });
+  const body = { timestamp: "2026-11-28", aliases: [{ id: "x", variant: "y" }], variants: [variant("9-1"), variant("9-2", { status: "NR" }), variant("9-3", { legalities: { commander: false } }), variant("9-4")] };
+  writeFileSync(join(dir, "variants.json.gz"), gzipSync(JSON.stringify(body)));
+  const sbDir = join(dir, "sb");
+  const root = new URL("..", import.meta.url).pathname;
+  execFileSync(process.execPath, ["--import", "tsx", join(root, "tools/build-catalog.ts"), "--oracle", join(dir, "oracle.jsonl"), "--default", join(dir, "default.json"), "--spellbook", join(dir, "variants.json.gz"), "--out", sbDir], { cwd: root, stdio: "pipe" });
+  for (const f of readdirSync(sbDir).filter((x) => x.endsWith(".sql")).sort()) db.exec(readFileSync(join(sbDir, f), "utf8"));
+  const ids = (db.prepare("SELECT id FROM combos ORDER BY id").all() as { id: string }[]).map((r) => r.id);
+  assert.deepEqual(ids, ["9-1", "9-4"], "aliases are ignored; non-OK and non-Commander variants are skipped");
+  const row = db.prepare("SELECT requires, steps FROM combos WHERE id = '9-1'").get() as { requires: string; steps: string };
+  assert.match(row.requires, /tricky/);
+  assert.match(row.steps, /backslash/);
 });
