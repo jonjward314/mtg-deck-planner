@@ -184,9 +184,19 @@ async function rulesUrl(): Promise<string> {
   const res = await fetch(RULES_PAGE, { headers: { "user-agent": UA } });
   if (!res.ok) throw new Error(`${RULES_PAGE}: ${res.status}`);
   const html = await res.text();
-  const m = html.match(/https?:\/\/[^"'\s>]+?\.txt/gi)?.find((u) => /comprules|comprehensive/i.test(u));
-  if (!m) throw new Error(`No Comprehensive Rules .txt link found on ${RULES_PAGE}.`);
-  return m.replace(/^http:/, "https:").replace(/ /g, "%20");
+  // Wizards' file names contain a space ("MagicCompRules 20261114.txt"), and links may be relative.
+  const links = [...html.matchAll(/(?:href=|["'])([^"'<>]*?\.txt)(?=["'])/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+  const m = links.find((u) => /comprules|comprehensive/i.test(u));
+  if (m) return new URL(m.trim(), RULES_PAGE).href.replace(/^http:/, "https:");
+  // The page may build its links in the browser. Wizards uses one URL pattern per release date,
+  // so look back day by day for the newest file.
+  for (let back = 0; back < 200; back++) {
+    const d = new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+    const url = `https://media.wizards.com/${d.slice(0, 4)}/downloads/MagicCompRules%20${d.replace(/-/g, "")}.txt`;
+    const head = await fetch(url, { method: "HEAD", headers: { "user-agent": UA } }).catch(() => null);
+    if (head?.ok) return url;
+  }
+  throw new Error(`No Comprehensive Rules .txt link found on ${RULES_PAGE} (${links.length} .txt links seen), and no file at the usual address in the last 200 days.`);
 }
 
 /**
