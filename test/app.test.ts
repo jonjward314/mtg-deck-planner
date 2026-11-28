@@ -1,0 +1,200 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildTestDb, byName, TEST_DECK } from "./helpers.js";
+import { runTool } from "../src/tools.js";
+import { handleMcp } from "../src/mcp.js";
+import { resolveLines } from "../src/resolve.js";
+import { UserError } from "../src/util.js";
+
+const env = buildTestDb();
+const { ctx, db } = env;
+const call = (name: string, args: Record<string, unknown> = {}) => runTool(ctx, name, args) as Promise<any>;
+
+test("catalog builder: cards, skipped tokens, names, printings, combos, snapshot", async () => {
+  const status = await call("catalog_status");
+  assert.equal(status.ready, true);
+  assert.equal(status.cards, 12, "token layout is skipped");
+  const names = db.prepare("SELECT name_key, kind FROM card_names WHERE name_key IN ('fire test','fire test // ice test')").all() as { kind: string }[];
+  assert.deepEqual(names.map((r) => r.kind).sort(), ["face", "name"]);
+  const p = db.prepare("SELECT set_code, collector_number FROM printings LIMIT 1").get() as { set_code: string };
+  assert.equal(p.set_code, "tst", "set codes are stored lowercased");
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM combos").get() as { n: number }).n, 2);
+  assert.equal(status.snapshot.is_current, 1);
+});
+
+test("card search: Scryfall syntax, identity filter, legality default", async () => {
+  const lands = await call("card_search", { query: "t:land" });
+  assert.equal(lands.total, 3);
+  const ub = await call("card_search", { query: "id<=ub", limit: 100 });
+  const ubNames = ub.results.map((r: any) => r.name);
+  assert.ok(ubNames.includes("Loop Engine"));
+  assert.ok(!ubNames.includes("Burn Bolt"));
+  assert.ok(!ubNames.includes("Banned Test Card"), "banned cards hidden by default");
+  const all = await call("card_search", { query: "t:sorcery", include_illegal: true });
+  assert.equal(all.total, 1);
+  await assert.rejects(call("card_search", { query: "o:/draw/" }), UserError);
+});
+
+test("card_get by name, including a split card face", async () => {
+  const c = await call("card_get", { card: "Ice Test" });
+  assert.equal(c.name, "Fire Test // Ice Test");
+  assert.equal(c.printings.length, 1);
+  await assert.rejects(call("card_get", { card: "No Such Card" }), /No card/);
+});
+
+test("resolve: printing that disagrees with the name uses the name and warns", async () => {
+  const [r] = await resolveLines(ctx.db, [{ name: "Burn Bolt", set: "TST", number: byName("Island").collector_number }]);
+  assert.equal(r!.oracle_id, byName("Burn Bolt").oracle_id);
+  assert.equal(r!.via, "name");
+  assert.match(r!.warning!, /different card/);
+});
+
+let deckId = "";
+
+test("deck import: preview, commit, idempotent retry, validation", async () => {
+  const prev = await call("deck_import_preview", { text: TEST_DECK + "1 Mystery Card\n" });
+  assert.equal(prev.deck_name, "Vexa");
+  assert.equal(prev.unresolved.length, 1);
+  assert.equal(prev.unresolved[0].name, "Mystery Card");
+  const before = (db.prepare("SELECT COUNT(*) AS n FROM decks").get() as { n: number }).n;
+  assert.equal(before, 0, "preview saves no deck");
+  const c1 = await call("deck_import_commit", { preview_id: prev.preview_id, name: "Vexa Test" });
+  deckId = c1.deck_id;
+  assert.equal(c1.revision, 1);
+  assert.equal(c1.total_cards, 100);
+  assert.equal(c1.legal, true);
+  const c2 = await call("deck_import_commit", { preview_id: prev.preview_id });
+  assert.equal(c2.already_committed, true);
+  assert.equal(c2.deck_id, deckId);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM decks").get() as { n: number }).n, 1);
+});
+
+test("deck_get: owned/missing, analysis with odds, combos near miss", async () => {
+  const d = await call("deck_get", { deck_id: deckId });
+  assert.equal(d.validation.ok, true);
+  assert.equal(d.validation.color_identity, "UBR");
+  const island = d.cards.find((c: any) => c.name === "Island");
+  assert.equal(island.qty, 34, "duplicate lines merge");
+  assert.equal(island.missing, 34, "nothing owned yet");
+  assert.equal(d.analysis.draw_odds.library_size, 99);
+  assert.equal(d.analysis.draw_odds.lands, 95);
+  const pSum = Object.values(d.analysis.draw_odds.opening_hand_lands as Record<string, number>).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(pSum - 1) < 0.001);
+  assert.equal(d.combos.complete.length, 0);
+  assert.equal(d.combos.near_miss[0].missing[0], "Loop Partner");
+  assert.deepEqual(d.combos.near_miss[0].requires, [{ template: "An artifact token maker", quantity: 1, zones: [] }]);
+});
+
+test("validation catches off-identity, banned and Game Changers", async () => {
+  const r = await call("check_list", { text: "1 Vexa, Test Tyrant <- Commander\n1 Forest Sprite Elf\n1 Banned Test Card\n1 Gilded Test Crypt\n" });
+  assert.equal(r.validation.ok, false);
+  const text = JSON.stringify(r.validation.errors);
+  assert.match(text, /Forest Sprite Elf/);
+  assert.match(text, /Banned Test Card/);
+  assert.deepEqual(r.validation.game_changers, ["Gilded Test Crypt"]);
+  assert.equal(r.validation.lowest_bracket_by_game_changers, 3);
+});
+
+test("proposals: create with metrics, apply makes a revision, stale refused, retry safe", async () => {
+  const p = await call("proposal_create", {
+    deck_id: deckId,
+    title: "Add the combo",
+    items: [
+      { action: "add", card: "Loop Partner", reason: "Completes the loop" },
+      { action: "cut", card: "Island", reason: "Room" },
+    ],
+  });
+  assert.equal(p.status, "pending");
+  assert.equal(p.metrics_before.lands, 95);
+  assert.equal(p.metrics_after.lands, 94);
+  const deckBefore = await call("deck_get", { deck_id: deckId, include_analysis: false });
+  assert.equal(deckBefore.revision, 1, "creating a proposal changes nothing");
+
+  const other = await call("proposal_create", { deck_id: deckId, items: [{ action: "cut", card: "Swamp" }] });
+  const a = await call("proposal_apply", { proposal_id: p.id });
+  assert.equal(a.revision, 2);
+  const again = await call("proposal_apply", { proposal_id: p.id });
+  assert.equal(again.already_applied, true);
+  await assert.rejects(call("proposal_apply", { proposal_id: other.id }), /changed since/);
+  await assert.rejects(call("proposal_create", { deck_id: deckId, base_revision: 1, items: [{ action: "cut", card: "Swamp" }] }), /not current/);
+  await assert.rejects(call("proposal_create", { deck_id: deckId, items: [{ action: "cut", card: "Gilded Test Crypt" }] }), /Can't cut/);
+
+  const diff = await call("deck_diff", { deck_id: deckId, from: 1, to: 2 });
+  assert.deepEqual(diff.added, [{ name: "Loop Partner", zone: "main", qty: 1 }]);
+  assert.deepEqual(diff.removed, [{ name: "Island", zone: "main", qty: 1 }]);
+  const d = await call("deck_get", { deck_id: deckId });
+  assert.equal(d.combos.complete.length, 1);
+  const audit = db.prepare("SELECT action FROM audit_events ORDER BY id").all() as { action: string }[];
+  assert.ok(audit.some((r) => r.action === "proposal.apply"));
+});
+
+test("export round-trips through import", async () => {
+  const e = await call("deck_export", { deck_id: deckId });
+  assert.match(e.text, /Vexa, Test Tyrant/);
+  const r = await call("check_list", { text: e.text });
+  assert.equal(r.unresolved.length, 0);
+  assert.equal(r.validation.total_cards, 100);
+});
+
+test("pools: ManaBox CSV import, owned counts, stats, search, fits commander", async () => {
+  const pool = await call("pool_create", { name: "Collection" });
+  const isl = byName("Island");
+  const csv = [
+    "Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,Purchase price,Misprint,Altered,Condition,Language,Purchase price currency",
+    `Island,TST,Test Set,${isl.collector_number},normal,common,40,1,${isl.id},0.1,false,false,near_mint,en,USD`,
+    `Loop Partner,TST,Test Set,999,foil,common,1,2,,1.0,false,false,near_mint,en,USD`,
+    `Gilded Test Crypt,TST,Test Set,,normal,rare,1,3,,,false,false,near_mint,en,USD`,
+    `Not A Real Card,TST,Test Set,,normal,common,2,4,,,false,false,near_mint,en,USD`,
+  ].join("\n");
+  const imp = await call("pool_import", { pool_id: pool.pool_id, text: csv, mode: "replace" });
+  assert.match(imp.format, /manabox/);
+  assert.equal(imp.rows_imported, 3);
+  assert.equal(imp.copies_imported, 42);
+  assert.deepEqual(imp.unresolved.map((u: any) => u.name), ["Not A Real Card"]);
+
+  const d = await call("deck_get", { deck_id: deckId, include_analysis: false });
+  assert.equal(d.cards.find((c: any) => c.name === "Island").missing, 0);
+
+  const stats = await call("pool_stats");
+  assert.equal(stats.totals.copies, 42);
+  assert.deepEqual(stats.game_changers, [{ name: "Gilded Test Crypt", qty: 1 }]);
+
+  const s = await call("pool_search", { query: "t:artifact" });
+  assert.deepEqual(s.results.map((r: any) => r.name), ["Gilded Test Crypt"]);
+
+  const fit = await call("pool_fits_commander", { commander: "Vexa, Test Tyrant" });
+  assert.equal(fit.color_identity, "UBR");
+  assert.equal(fit.owned_cards_in_identity, 3);
+
+  const wish = await call("pool_create", { name: "Wants", kind: "wishlist" });
+  assert.equal(wish.counts_as_owned, false);
+  await call("pool_import", { pool_id: wish.pool_id, text: "1 Burn Bolt" });
+  const bolt = await call("card_get", { card: "Burn Bolt" });
+  assert.equal(bolt.owned, 0, "wishlists don't count as owned");
+
+  await assert.rejects(call("pool_delete", { pool_id: wish.pool_id }), /confirm/);
+  await call("pool_delete", { pool_id: wish.pool_id, confirm: true });
+});
+
+test("built decks count as owned", async () => {
+  await call("deck_update", { deck_id: deckId, is_built: true });
+  const bolt = await call("card_get", { card: "Burn Bolt" });
+  assert.equal(bolt.owned, 1);
+  const owned = await call("card_search", { query: "t:instant", owned_only: true });
+  assert.ok(owned.results.some((r: any) => r.name === "Burn Bolt"));
+});
+
+test("MCP: initialize, tools/list, tools/call, errors as tool results", async () => {
+  const post = (body: unknown) => handleMcp(new Request("https://x/mcp", { method: "POST", body: JSON.stringify(body) }), { ...ctx, client: "mcp" });
+  const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json() as any;
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  assert.match(init.result.instructions, /proposal/);
+  const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json() as any;
+  assert.ok(list.result.tools.length >= 25);
+  const ok = await (await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "card_get", arguments: { card: "Island" } } })).json() as any;
+  assert.equal(ok.result.structuredContent.name, "Island");
+  const bad = await (await post({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "card_get", arguments: { card: "Nope" } } })).json() as any;
+  assert.equal(bad.result.isError, true);
+  const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.equal(note.status, 202);
+});

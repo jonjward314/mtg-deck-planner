@@ -1,0 +1,31 @@
+{
+  "name": "mtg-deck-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private Commander deck planner on Cloudflare Workers + D1, with an MCP server for AI-assisted deck building.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler d1 migrations apply mtg-deck-planner-db --remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply mtg-deck-planner-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply mtg-deck-planner-db --remote",
+    "cards:build": "tsx tools/build-catalog.ts",
+    "cards:load:remote": "tsx tools/load-catalog.ts --remote",
+    "cards:load:local": "tsx tools/load-catalog.ts --local"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261113.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "wrangler": "4.162.0",
+    "@types/node": "22.20.5"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
