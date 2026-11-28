@@ -78,10 +78,16 @@ class SqlWriter {
 async function bulkUrl(type: string): Promise<{ url: string; updated_at: string }> {
   const res = await fetch("https://api.scryfall.com/bulk-data", { headers: { "user-agent": UA, accept: "application/json" } });
   if (!res.ok) throw new Error(`Scryfall bulk-data: ${res.status}`);
-  const body = (await res.json()) as { data: { type: string; download_uri: string; updated_at: string }[] };
-  const item = body.data.find((d) => d.type === type);
-  if (!item) throw new Error(`No ${type} bulk file listed.`);
-  return { url: item.download_uri, updated_at: item.updated_at };
+  const body = (await res.json()) as { data?: Record<string, unknown>[] };
+  const item = (body.data ?? []).find((d) => d.type === type);
+  if (!item) throw new Error(`No ${type} bulk file listed. Types: ${(body.data ?? []).map((d) => d.type).join(", ")}`);
+  // download_uri is the documented field; fall back to any https URL to a .json/.jsonl(.gz) file.
+  const url =
+    typeof item.download_uri === "string"
+      ? item.download_uri
+      : Object.values(item).find((v): v is string => typeof v === "string" && /^https:\/\/\S+\.jsonl?(\.gz)?(\?|$)/.test(v));
+  if (!url) throw new Error(`Scryfall's ${type} entry has no download URL. Fields: ${JSON.stringify(item).slice(0, 800)}`);
+  return { url, updated_at: String(item.updated_at ?? new Date().toISOString()) };
 }
 
 async function openLines(src: string): Promise<AsyncIterable<string>> {
