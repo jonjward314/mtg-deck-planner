@@ -58,3 +58,5 @@ npx wrangler dev --local-upstream localhost:8787
 Your collection and decks live only in D1, behind Access. Tests use made-up cards. Don't commit exports, decklists or anything from `data/`. The `.gitignore` already excludes `data/` and `build/`.
 
 Card data and rulings come from [Scryfall](https://scryfall.com), the Comprehensive Rules from Wizards of the Coast, and combos from [Commander Spellbook](https://commanderspellbook.com). Magic: The Gathering is © Wizards of the Coast. This is an unofficial private tool.
+
+Self-hosting on your own server (Node + SQLite behind a Cloudflare Tunnel): see [docs/SELFHOST.md](docs/SELFHOST.md).
