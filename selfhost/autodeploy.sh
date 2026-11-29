@@ -9,6 +9,14 @@ DATA="${DATA:-/var/lib/mtg-deck-planner}"
 BRANCH="${BRANCH:-main}"
 SVC_USER="${SVC_USER:-mtgdp}"
 as_app() { runuser -u "$SVC_USER" -- "$@"; }
+# Try once a second, up to 30 times, so a slow start isn't mistaken for a broken one.
+healthy() {
+  for _ in $(seq 30); do
+    sleep 1
+    curl -sf -m 5 -o /dev/null http://127.0.0.1:8787/ && return 0
+  done
+  return 1
+}
 cd "$APP"
 
 as_app git fetch -q origin "$BRANCH"
@@ -36,8 +44,7 @@ fi
 DATA="$DATA" bash "$APP/selfhost/backup.sh" >/dev/null || true
 as_app env DB_PATH="$DATA/mtg.sqlite" NODE_OPTIONS=--disable-warning=ExperimentalWarning npm run -s selfhost:migrate
 systemctl restart mtg-deck-planner.service
-sleep 3
-if curl -sf -o /dev/null http://127.0.0.1:8787/; then
+if healthy; then
   echo "Deployed ${target:0:7}: $(as_app git log -1 --format=%s)"
   rm -f "$skip_file"
 else
