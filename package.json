@@ -3,17 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Private Commander deck planner on Cloudflare Workers + D1, with an MCP server for AI-assisted deck building.",
+  "description": "Private Commander deck planner self-hosted on SQLite behind Cloudflare Tunnel, with an MCP server for AI-assisted deck building.",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "tsx tools/serve.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "deploy": "wrangler d1 migrations apply mtg-deck-planner-db --remote && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply mtg-deck-planner-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply mtg-deck-planner-db --remote",
     "cards:build": "tsx tools/build-catalog.ts",
-    "cards:load:remote": "tsx tools/load-catalog.ts --remote",
-    "cards:load:local": "tsx tools/load-catalog.ts --local"
+    "cards:load:sqlite": "tsx tools/load-catalog.ts --sqlite",
+    "selfhost:migrate": "tsx tools/sqlite-migrate.ts",
+    "selfhost:serve": "tsx tools/serve.ts",
+    "selfhost:refresh": "tsx tools/build-catalog.ts --upsert --spellbook auto --rules auto --rulings auto --out build/catalog && tsx tools/load-catalog.ts --sqlite --dir build/catalog"
   },
   "dependencies": {
     "zod": "4.6.7"

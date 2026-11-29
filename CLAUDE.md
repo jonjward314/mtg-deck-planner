@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Private MTG Commander deck planner: one Cloudflare Worker (TypeScript) plus D1, a static UI in `public/`, and MCP at `/mcp`. Start with README.md.
+Private MTG Commander deck planner: one Worker-style TypeScript app self-hosted on Node + SQLite (`src/sqlite-d1.ts`, `tools/serve.ts`, behind Cloudflare Tunnel; D1 was removed), a static UI in `public/`, and MCP at `/mcp`. Start with README.md.
 
 ## Rules
 
@@ -16,4 +16,4 @@ Private MTG Commander deck planner: one Cloudflare Worker (TypeScript) plus D1, 
 
 - `npm test`: node:test with a node:sqlite D1 shim. Builds a synthetic catalog with the real builder.
 - `npm run typecheck`
-- `npm run cards:build` and `npm run cards:load:remote`: run on the owner's PC (Scryfall is blocked from the cloud).
+- `npm run selfhost:refresh`: rebuild and load the catalog on the server (Scryfall is blocked from cloud sandboxes). See docs/SELFHOST.md.

@@ -1,0 +1,48 @@
+# Builds the full catalog into a throwaway SQLite file the way the self-hosted server does,
+# then starts the server and calls a few tools. Touches no Cloudflare resources.
+name: Self-host check
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - "tools/**"
+      - "src/**"
+      - "selfhost/**"
+      - "migrations/**"
+      - ".github/workflows/selfhost-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DB_PATH: ${{ github.workspace }}/data/mtg.sqlite
+      NODE_OPTIONS: --max-old-space-size=6144 --disable-warning=ExperimentalWarning
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Full catalog into SQLite
+        run: npm run selfhost:refresh
+      - name: Counts and size
+        run: |
+          sqlite3 "$DB_PATH" "SELECT 'cards',COUNT(*) FROM cards UNION ALL SELECT 'printings',COUNT(*) FROM printings UNION ALL SELECT 'combos',COUNT(*) FROM combos UNION ALL SELECT 'rules',COUNT(*) FROM rules UNION ALL SELECT 'rulings',COUNT(*) FROM rulings; SELECT key, value FROM catalog_meta;"
+          ls -lh "$DB_PATH"
+      - name: Serve and call tools
+        run: |
+          DEV_BYPASS_ACCESS=1 PORT=8787 npm run -s selfhost:serve &
+          sleep 6
+          call() { curl -sf localhost:8787/mcp -H 'content-type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" | head -c 1500; echo; }
+          call catalog_status '{}'
+          call rules_search '{"query":"commander damage","limit":3}'
+          call rule_get '{"rule":"702.124"}'
+          call card_get '{"card":"Sol Ring"}' | grep -o '"rulings".\{0,300\}' || true
+          call combos_for_cards '{"cards":["Dramatic Reversal","Isochron Scepter"]}'

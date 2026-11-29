@@ -1,5 +1,6 @@
 # MTG Deck Planner: one Cloudflare Worker serving the site, the JSON API (/api/*)
-# and the MCP server (/mcp), with decks, card pools and the card catalog in D1.
+# and the MCP server (/mcp). RETIRED: the app now self-hosts on SQLite (docs/SELFHOST.md)
+# and the D1 database was removed. Kept only for reference and `wrangler types`.
 # Cloudflare Access (app "mtg-deck-planner", policy "Owner only") sits in front of the
 # whole hostname; the Worker also verifies the Access JWT itself (src/access.ts).
 name = "mtg-deck-planner"
@@ -19,12 +20,6 @@ directory = "./public"
 binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 run_worker_first = ["/api/*", "/mcp", "/mcp/*"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "mtg-deck-planner-db"
-database_id = "f7edab12-0a94-4600-b181-7cfccd2fc29b"
-migrations_dir = "migrations"
 
 [vars]
 # Not secrets: the Access application audience tag and the team domain, used to

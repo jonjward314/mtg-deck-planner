@@ -2,6 +2,7 @@
 // assistant run exactly the same deterministic code.
 import { cardsByIds, catalogStatus, getCard, searchCards } from "./catalog.js";
 import { deckCombos } from "./combos.js";
+import { getRule, searchRules } from "./rules.js";
 import { parseDecklist } from "./decklist.js";
 import { resolveLines, suggestionsFor } from "./resolve.js";
 import { analyze, validate, type Entry } from "./analysis.js";
@@ -114,7 +115,7 @@ export const TOOLS: Tool[] = [
   {
     name: "card_get",
     title: "Get a card",
-    description: "Full Oracle data for one card by name or oracle id: text, legality, Game Changer flag, roles, printings, prices, and how many you own.",
+    description: "Full Oracle data for one card by name or oracle id: text, legality, Game Changer flag, roles, printings, prices, official rulings, and how many you own.",
     inputSchema: S({ card: str("Card name or oracle id") }, ["card"]),
     annotations: RO,
     run: async (ctx, a) => {
@@ -122,6 +123,23 @@ export const TOOLS: Tool[] = [
       if (!c) throw new UserError(`No card called "${a.card}". Try card_search.`, 404);
       return c;
     },
+  },
+  {
+    name: "rules_search",
+    title: "Search the Comprehensive Rules",
+    description:
+      "Search the official Magic Comprehensive Rules and glossary by question, keyword or rule number (e.g. 'commander damage', 'partner', 'what happens when my commander dies', '903.9'). Returns the exact rule text with rule numbers, best match first. Use it for every rules question and cite the numbers; never answer rules from memory.",
+    inputSchema: S({ query: str("Question, keyword(s) or rule number"), limit: int("Max results (default 8, max 25)") }, ["query"]),
+    annotations: RO,
+    run: (ctx, a) => searchRules(ctx.db, s(a, "query", true)!, n(a, "limit") ?? 8),
+  },
+  {
+    name: "rule_get",
+    title: "Get a rule",
+    description: "One Comprehensive Rules entry by number (702.124 returns Partner with all its subrules; 903 returns the Commander section's rules) or a glossary term ('Commander tax'). Includes related rule numbers to follow.",
+    inputSchema: S({ rule: str("Rule number like 903.9 or 702.124a, or a glossary term") }, ["rule"]),
+    annotations: RO,
+    run: (ctx, a) => getRule(ctx.db, s(a, "rule", true)!),
   },
   {
     name: "check_list",
