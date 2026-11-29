@@ -1,3 +1,6 @@
+> **Retired.** This described the Cloudflare Workers + D1 deployment. The D1 database was removed
+> and the app now self-hosts: see [SELFHOST.md](SELFHOST.md). Kept for history only.
+
 # Deploy and connect
 
 Already done in the Cloudflare dashboard:

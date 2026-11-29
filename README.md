@@ -29,16 +29,16 @@ A private Commander deck planner at **https://mtg-deck-planner.wardtechnet.com**
 ## How it's built
 
 ```
-phone / laptop ──► Cloudflare Access (owner only) ──► Worker ─┬─ /            static UI (public/)
+phone / laptop ──► Cloudflare Access (owner only) ──► Node app ┬─ /            static UI (public/)
 AI assistant ────► Access Managed OAuth ─────────────►        ├─ /api/tools/* JSON API for the UI
                                                               ├─ /mcp         MCP (JSON-RPC, Streamable HTTP)
-                                                              └─ D1: cards, printings, rulings, rules, combos, decks, pools, proposals, audit
+                                                              └─ SQLite: cards, printings, rulings, rules, combos, decks, pools, proposals, audit
 ```
 
 - `src/tools.ts` is a single tool registry. The web UI and the MCP server both call it, so they behave the same.
 - `src/access.ts` verifies the Access JWT on every API and MCP call: signature, audience, issuer and expiry. If it can't verify, it refuses.
 - `vendor/mtg-edh-mcp/` holds vendored pure modules (MIT) for rules validation, the mana model, roles, stats and the Scryfall query compiler. See `vendor/mtg-edh-mcp/VENDORED.md`.
-- `tools/build-catalog.ts` turns Scryfall bulk data and Commander Spellbook variants into SQL. `tools/load-catalog.ts` loads that SQL into D1. Both run on a PC, because Scryfall isn't reachable from the build cloud.
+- `tools/build-catalog.ts` turns Scryfall bulk data and Commander Spellbook variants into SQL. `tools/load-catalog.ts` loads that SQL into the SQLite file. The server runs both weekly (docs/SELFHOST.md).
 
 More detail is in [docs/DEPLOY.md](docs/DEPLOY.md) (setup, catalog loading, connecting Claude) and [docs/OSS-REVIEW.md](docs/OSS-REVIEW.md) (what was reused and why).
 
@@ -55,7 +55,7 @@ npx wrangler dev --local-upstream localhost:8787
 
 ## Privacy
 
-Your collection and decks live only in D1, behind Access. Tests use made-up cards. Don't commit exports, decklists or anything from `data/`. The `.gitignore` already excludes `data/` and `build/`.
+Your collection and decks live only in the server's SQLite file, behind Access. Tests use made-up cards. Don't commit exports, decklists or anything from `data/`. The `.gitignore` already excludes `data/` and `build/`.
 
 Card data and rulings come from [Scryfall](https://scryfall.com), the Comprehensive Rules from Wizards of the Coast, and combos from [Commander Spellbook](https://commanderspellbook.com). Magic: The Gathering is © Wizards of the Coast. This is an unofficial private tool.
 

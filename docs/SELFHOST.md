@@ -38,15 +38,10 @@ Services:
 
 Logs: `journalctl -u mtg-deck-planner -f`; deploys: `journalctl -u mtg-autodeploy`. Refresh now: `sudo systemctl start mtg-refresh`.
 
-## 3. Bring your decks and collection over from D1 (one time)
+## 3. Bring your decks and collection
 
-This only reads from D1. Put the D1 token in the server's terminal, never in a chat:
-
-```bash
-cd /opt/mtg-deck-planner
-read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN   # paste the token, press Enter
-sudo -u mtgdp -E env DB_PATH=/var/lib/mtg-deck-planner/mtg.sqlite npm run selfhost:import-d1
-```
+The old D1 database was removed. Re-import your decklists and your Mythic Tools collection
+export through the site's import screens; each import makes a new revision as usual.
 
 ## 4. Switch the address to the tunnel
 
@@ -61,11 +56,10 @@ sudo -u mtgdp -E env DB_PATH=/var/lib/mtg-deck-planner/mtg.sqlite npm run selfho
 
 The Access application, its policy, Managed OAuth and the connectors don't change.
 
-Afterwards, stop the Worker from redeploying: Workers & Pages > mtg-deck-planner > Settings >
-Build > disconnect the repository (or delete the Worker). The GitHub Actions weekly refresh
-targets D1. Disable it under Actions > Refresh card catalog > Disable workflow.
+Afterwards, delete the old Worker: Workers & Pages > mtg-deck-planner > Settings > Delete.
+That also stops Workers Builds from redeploying it on push.
 
 ## Rolling back
 
-Re-add the Worker's custom domain (after removing the tunnel's public hostname). D1 still has
-the data as of the move.
+Restore the newest file from `/var/lib/mtg-deck-planner/backups` over `mtg.sqlite` and restart
+the service. There is no D1 copy to fall back to any more.

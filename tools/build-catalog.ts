@@ -13,7 +13,7 @@
 // tables first, so the live site keeps working while the load runs.
 //
 // FILE can be .json, .jsonl or either one .gz-compressed. "auto" downloads the current
-// Scryfall bulk file. Then load it with: npm run cards:load:remote
+// Scryfall bulk file. Then load it with: npm run cards:load:sqlite
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, type WriteStream } from "node:fs";
 import { createGunzip } from "node:zlib";
 import { createInterface } from "node:readline";
@@ -445,7 +445,7 @@ async function main() {
       `INSERT OR REPLACE INTO catalog_snapshots (id, source, source_updated_at, card_count, printing_count, is_current) VALUES (${q(snapId)}, ${q(`scryfall:oracle_cards+default_cards${spellbookSrc ? "+spellbook" : ""}${rulesSrc ? "+rules" : ""}${rulingsSrc ? "+rulings" : ""}`)}, ${q(sourceUpdated)}, ${cardCount}, ${printCount}, 1);\n`,
   );
   await new Promise<void>((r) => snap.end(r));
-  console.log(`Wrote ${readdirSync(out).filter((f) => f.endsWith(".sql")).length} SQL files to ${out}. Next: npm run cards:load:remote`);
+  console.log(`Wrote ${readdirSync(out).filter((f) => f.endsWith(".sql")).length} SQL files to ${out}. Next: npm run cards:load:sqlite`);
 }
 
 main().catch((e) => {
