@@ -5,6 +5,7 @@
 //   DB_PATH=/var/lib/mtg-deck-planner/mtg.sqlite PORT=8787 npm run selfhost:serve
 //
 // Listens on 127.0.0.1 by default: only cloudflared on the same machine should reach it.
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
@@ -48,6 +49,18 @@ async function staticHeaders(): Promise<Record<string, string>> {
   return out;
 }
 
+/**
+ * Point the page at /app.js?v=<hash of its contents>. Cloudflare keeps .js and .css for
+ * hours (its Browser Cache TTL), so a new deploy needs a new address to be picked up.
+ */
+async function versionAssets(html: string): Promise<string> {
+  for (const name of ["app.js", "app.css"]) {
+    const hash = createHash("sha256").update(await readFile(join(PUBLIC, name))).digest("hex").slice(0, 12);
+    html = html.replace(`"/${name}"`, `"/${name}?v=${hash}"`);
+  }
+  return html;
+}
+
 async function main() {
   const applied = migrate(DB_PATH, join(ROOT, "migrations"));
   if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
@@ -64,7 +77,8 @@ async function main() {
       try {
         const s = await stat(file);
         if (!s.isFile()) throw new Error("not a file");
-        return new Response(await readFile(file), { headers: { "content-type": TYPES[extname(file)] ?? "application/octet-stream", ...extraHeaders } });
+        const body = file === join(PUBLIC, "index.html") ? await versionAssets(await readFile(file, "utf8")) : await readFile(file);
+        return new Response(body, { headers: { "content-type": TYPES[extname(file)] ?? "application/octet-stream", ...extraHeaders } });
       } catch {
         // Like html_handling = auto-trailing-slash: /foo serves /foo.html or /foo/index.html.
         for (const alt of [`${file}.html`, join(file, "index.html")]) {
