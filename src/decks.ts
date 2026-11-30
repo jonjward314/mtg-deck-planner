@@ -1,6 +1,6 @@
 // Decks: import preview -> commit, immutable revisions, reviewed proposals, export.
 import type { Card } from "../vendor/mtg-edh-mcp/src/types/index.js";
-import { cardsByIds, OWNED_QTY_SQL, resolveNames } from "./catalog.js";
+import { cardsByIds, OWNED_QTY_SQL, resolveNames, imageIds } from "./catalog.js";
 import { parseDecklist, formatDecklist, type LineReport } from "./decklist.js";
 import { resolveLines, suggestionsFor } from "./resolve.js";
 import { analyze, validate, type Entry } from "./analysis.js";
@@ -250,8 +250,9 @@ export async function getDeck(ctx: Ctx, deckId: string, opts: { revision?: numbe
   if (!rev) throw new UserError(`Deck has no revision ${revision}.`, 404);
   const entries = await loadEntries(ctx, deckId, revision);
   const cards = await cardsByIds(ctx.db, entries.map((e) => e.oracle_id));
+  const images = await imageIds(ctx.db, entries);
   const list = entries
-    .map((e) => {
+    .map((e, i) => {
       const c = cards.get(e.oracle_id);
       const inDeck = e.zone !== "maybe";
       return {
@@ -269,6 +270,7 @@ export async function getDeck(ctx: Ctx, deckId: string, opts: { revision?: numbe
         missing: inDeck ? Math.max(0, e.qty - e.owned) : 0,
         set_code: e.set_code,
         collector_number: e.collector_number,
+        image_id: images[i],
       };
     })
     .sort((a, b) => ZONES.indexOf(a.zone) - ZONES.indexOf(b.zone) || a.name.localeCompare(b.name));

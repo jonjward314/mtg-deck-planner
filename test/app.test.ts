@@ -329,3 +329,42 @@ test("knowledge: saved analyses keep computed metrics per revision", async () =>
   assert.deepEqual(h.analyses[1].findings, { weaknesses: ["slow"] });
   assert.equal(((await runTool(ctx, "deck_analysis_history", { deck_id, kind: "mana" })) as any).analyses.length, 1);
 });
+
+test("each deck card gets a picture, preferring the printing the list named", async () => {
+  const { ctx, db } = buildTestDb();
+  const preview = (await runTool(ctx, "deck_import_preview", { text: TEST_DECK, name: "Pictures" })) as { preview_id: string };
+  const { deck_id } = (await runTool(ctx, "deck_import_commit", { preview_id: preview.preview_id })) as { deck_id: string };
+  const vexa = byName("Vexa, Test Tyrant");
+  // A newer printing of the commander: used only when the list names no printing.
+  db.prepare(`INSERT INTO printings (oracle_id, scryfall_id, set_code, set_name, collector_number, rarity, prices, released_at) VALUES (?, 'newer', 'new', 'Newer Set', '7', 'rare', '{"usd":"1.00"}', '2025-01-01')`).run(vexa.oracle_id);
+  const images = async () => ((await runTool(ctx, "deck_get", { deck_id })) as { cards: { name: string; image_id: string | null }[] }).cards;
+  const named = await images();
+  assert.ok(named.every((c) => c.image_id));
+  assert.equal(named.find((c) => c.name === vexa.name)!.image_id, vexa.id);
+  db.exec(`UPDATE deck_entries SET set_code = NULL, collector_number = NULL`);
+  assert.equal((await images()).find((c) => c.name === vexa.name)!.image_id, "newer");
+});
+
+test("card search can sort by price both ways and returns pictures", async () => {
+  const { ctx } = buildTestDb();
+  const search = async (args: Record<string, unknown>) => ((await runTool(ctx, "card_search", args)) as { total: number; results: { name: string; price_usd: number | null; image_id: string | null }[] }).results;
+  const dear = await search({ query: "t:artifact", order: "price", descending: true });
+  assert.equal(dear[0]!.name, "Gilded Test Crypt");
+  const cheap = await search({ query: "t:artifact", order: "price" });
+  assert.equal(cheap.at(-1)!.name, "Gilded Test Crypt");
+  assert.ok(dear.every((c) => c.image_id));
+  // Browsing your own cards: your printing's picture, most copies first, one pool at a time.
+  const { pool_id } = (await runTool(ctx, "pool_create", { name: "Box" })) as { pool_id: string };
+  await runTool(ctx, "pool_import", { pool_id, text: "3 Testing Ring\n1 Burn Bolt" });
+  const mine = async (args: Record<string, unknown>) => ((await runTool(ctx, "pool_search", { query: "", ...args })) as { results: { name: string; owned: number; in_pools?: number; image_id: string | null }[] }).results;
+  assert.deepEqual((await mine({ order: "owned", descending: true })).map((c) => [c.name, c.owned]), [["Testing Ring", 3], ["Burn Bolt", 1]]);
+  assert.deepEqual((await mine({ pool_ids: [pool_id], order: "owned" })).map((c) => [c.name, c.in_pools]), [["Burn Bolt", 1], ["Testing Ring", 3]]);
+  assert.deepEqual((await mine({ name: "bolt" })).map((c) => c.name), ["Burn Bolt"]);
+  assert.ok((await mine({})).every((c) => c.image_id));
+  // Typing part of a name finds it.
+  assert.deepEqual((await search({ query: "", name: "gild cry" })).map((c) => c.name), ["Gilded Test Crypt"]);
+  assert.deepEqual(await search({ query: "", name: "100%_" }), []);
+  // The shapes the search screen builds.
+  assert.deepEqual((await search({ query: '(loop) o:"untap target" id<=u (t:artifact or t:creature) (mv=3 or mv>=7)' })).map((c) => c.name), ["Loop Engine"]);
+  assert.deepEqual((await search({ query: "id<=c (t:artifact or t:creature) usd<=5" })).map((c) => c.name), ["Testing Ring"]);
+});

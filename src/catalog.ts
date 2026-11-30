@@ -28,6 +28,63 @@ function hydrate(json: string): Card {
   return { ...card, printings: card.printings ?? [] };
 }
 
+/**
+ * A Scryfall printing id to picture each deck entry with: the printing the list named,
+ * otherwise a recent ordinary paper one. Keyed by oracle id, set and collector number.
+ */
+export async function imageIds(db: D1Database, entries: readonly { oracle_id: string; set_code: string | null; collector_number: string | null }[]): Promise<(string | null)[]> {
+  const wanted = entries.map((e) => [e.oracle_id, e.set_code?.toLowerCase() ?? "", e.collector_number?.toLowerCase() ?? ""]);
+  // One query whatever the deck size (D1 allows only 100 bound parameters).
+  const { results } = await db
+    .prepare(
+      `WITH want AS (
+         SELECT key AS i, json_extract(value, '$[0]') AS oid, json_extract(value, '$[1]') AS sc, json_extract(value, '$[2]') AS cn FROM json_each(?)
+       ), ranked AS (
+         SELECT want.i, p.scryfall_id, ROW_NUMBER() OVER (PARTITION BY want.i ORDER BY
+           (p.set_code = want.sc AND p.collector_number = want.cn) DESC,
+           (p.set_code = want.sc) DESC,
+           json_extract(p.prices, '$.usd') IS NULL,
+           COALESCE(p.released_at > date('now'), 0),
+           p.set_code IN ('sld', 'plst') OR length(p.set_code) <> 3,
+           p.collector_number GLOB '*[^0-9]*',
+           p.released_at DESC,
+           CAST(p.collector_number AS INTEGER),
+           p.scryfall_id) AS n
+         FROM want JOIN printings p ON p.oracle_id = want.oid
+       )
+       SELECT i, scryfall_id FROM ranked WHERE n = 1`,
+    )
+    .bind(JSON.stringify(wanted))
+    .all<{ i: number; scryfall_id: string }>();
+  const found = new Map((results ?? []).map((r) => [r.i, r.scryfall_id]));
+  return entries.map((_, i) => found.get(i) ?? null);
+}
+
+/**
+ * The printing you actually have of each card, from the pools being searched, else from a
+ * built deck. Cards you don't own are absent.
+ */
+async function ownedPrintings(db: D1Database, oracleIds: readonly string[], poolIds: readonly string[]) {
+  const { results } = await db
+    .prepare(
+      `SELECT oracle_id, set_code, collector_number FROM (
+         SELECT pc.oracle_id, pc.set_code, pc.collector_number, 0 AS source, pc.id AS seq
+           FROM pool_cards pc JOIN pools p ON p.id = pc.pool_id
+          WHERE CASE WHEN ?2 = '[]' THEN p.counts_as_owned = 1 ELSE p.id IN (SELECT value FROM json_each(?2)) END
+         UNION ALL
+         SELECT de.oracle_id, de.set_code, de.collector_number, 1, 0
+           FROM deck_entries de JOIN decks d ON d.id = de.deck_id AND de.revision = d.current_revision
+          WHERE ?2 = '[]' AND d.is_built = 1 AND d.archived = 0 AND de.zone IN ('commander','main')
+       ) WHERE set_code IS NOT NULL AND oracle_id IN (SELECT value FROM json_each(?1))
+       ORDER BY source, seq`,
+    )
+    .bind(JSON.stringify(oracleIds), JSON.stringify(poolIds))
+    .all<{ oracle_id: string; set_code: string; collector_number: string | null }>();
+  const first = new Map<string, { set_code: string; collector_number: string | null }>();
+  for (const r of results ?? []) if (!first.has(r.oracle_id)) first.set(r.oracle_id, r);
+  return first;
+}
+
 export async function cardsByIds(db: D1Database, ids: readonly string[]): Promise<Map<string, Card>> {
   const map = new Map<string, Card>();
   // json_each keeps this to one query regardless of D1's 100-bound-parameter limit.
@@ -131,6 +188,9 @@ export async function getCard(db: D1Database, idOrName: string): Promise<(Card &
 
 export interface SearchOptions {
   order?: string;
+  descending?: boolean;
+  /** Partial card name: every word must appear, so "rhystic stu" finds Rhystic Study. */
+  name?: string;
   limit?: number;
   offset?: number;
   /** Only cards in these pools. */
@@ -152,6 +212,7 @@ export interface SearchRow {
   game_changer: boolean;
   owned: number;
   in_pools?: number;
+  image_id?: string | null;
 }
 
 /** Compile a Scryfall-syntax query ("t:creature id<=ub o:draw mv<=3") to a WHERE clause. */
@@ -172,6 +233,11 @@ export async function searchCards(db: D1Database, query: string, opts: SearchOpt
   const where = compileQuery(query);
   let sql = `(${where.sql})`;
   const params: (string | number)[] = [...where.params];
+  for (const word of (opts.name ?? "").split(/\s+/).map(nameKey).filter(Boolean).slice(0, 8)) {
+    // card_names also holds face and flavor names, accent-free.
+    sql += ` AND oracle_id IN (SELECT oracle_id FROM card_names WHERE name_key LIKE ? ESCAPE '\\')`;
+    params.push(`%${word.replace(/[\\%_]/g, "\\$&")}%`);
+  }
   if (opts.legalOnly !== false) sql += ` AND legalities_commander = 'legal'`;
   if (opts.poolIds && opts.poolIds.length) {
     sql += ` AND oracle_id IN (SELECT oracle_id FROM pool_cards WHERE pool_id IN (${opts.poolIds.map(() => "?").join(",")}))`;
@@ -183,7 +249,12 @@ export async function searchCards(db: D1Database, query: string, opts: SearchOpt
   const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
   let order: string;
   try {
-    order = orderClause(opts.order);
+    // "owned" sorts by how many copies you have (in the chosen pools, if any).
+    order = opts.order === "owned" ? "ORDER BY name ASC, oracle_id ASC" : orderClause(opts.order);
+    if (opts.descending) order = order.replace(" ASC,", " DESC,");
+    if (opts.order === "owned") order = `ORDER BY ${opts.poolIds?.length ? "in_pools" : "owned"} ${opts.descending ? "DESC" : "ASC"}, name ASC, oracle_id ASC`;
+    // Unpriced cards go last whichever way price is sorted.
+    if (opts.order === "price") order = order.replace("ORDER BY ", "ORDER BY price_usd IS NULL, ");
   } catch (e) {
     if (e instanceof StructuredError) throw new UserError(e.message);
     throw e;
@@ -200,7 +271,9 @@ export async function searchCards(db: D1Database, query: string, opts: SearchOpt
     )
     .bind(...(opts.poolIds?.length ? opts.poolIds : []), ...params, limit, offset)
     .all<Omit<SearchRow, "game_changer"> & { is_game_changer: number }>();
-  const rows: SearchRow[] = (results ?? []).map(({ is_game_changer, ...r }) => ({ ...r, game_changer: is_game_changer === 1 }));
+  const mine = await ownedPrintings(db, (results ?? []).map((r) => r.oracle_id), opts.poolIds ?? []);
+  const images = await imageIds(db, (results ?? []).map((r) => ({ oracle_id: r.oracle_id, set_code: mine.get(r.oracle_id)?.set_code ?? null, collector_number: mine.get(r.oracle_id)?.collector_number ?? null })));
+  const rows: SearchRow[] = (results ?? []).map(({ is_game_changer, ...r }, i) => ({ ...r, game_changer: is_game_changer === 1, image_id: images[i] }));
   return {
     total: total?.n ?? 0,
     results: rows,
