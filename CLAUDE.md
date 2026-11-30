@@ -6,6 +6,7 @@ Private MTG Commander deck planner: one Worker-style TypeScript app self-hosted 
 
 - Facts come from code. Card data, legality, ownership, prices and odds are computed by tools in `src/`. Don't hard-code card facts or let prompts assert them.
 - Decks are immutable revisions. Change the card list only through `createProposal` and `applyProposal`, or a re-import that makes a new revision. Every mutation writes `audit_events`.
+- Deck notes and analyses (`src/knowledge.ts`) are history: correct by superseding, never by overwriting text.
 - Add a capability once, in `src/tools.ts`. Both the web API and MCP use it.
 - D1 allows 100 bound parameters per statement. Use `json_each(?)` for id lists, and chunk multi-row inserts. The test D1 stand-in throws past 100 so violations show up in tests.
 - Fail closed on auth (`src/access.ts`). `DEV_BYPASS_ACCESS` only works on localhost and belongs only in `.dev.vars`.

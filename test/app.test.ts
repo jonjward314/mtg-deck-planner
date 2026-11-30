@@ -273,3 +273,59 @@ test("rules: parsed from the real file layout, searchable, with glossary and rul
   const card = await call("card_get", { card: "Vexa, Test Tyrant" });
   assert.deepEqual(card.rulings.map((r: any) => r.date), ["2026-01-02", "2026-02-03"]);
 });
+
+test("knowledge: notes are searchable, corrected by superseding, and shown with the deck", async () => {
+  const { ctx, db } = buildTestDb();
+  const prev = (await runTool(ctx, "deck_import_preview", { text: TEST_DECK })) as any;
+  const { deck_id } = (await runTool(ctx, "deck_import_commit", { preview_id: prev.preview_id })) as any;
+
+  const added = (await runTool(ctx, "deck_note_add", { deck_id, kind: "rejected", title: "Loop Engine is too slow", body: "100% of games stall_here", cards: ["Loop Engine"], tags: ["Combo", "combo"] })) as any;
+  assert.deepEqual(added.note.cards, ["Loop Engine"]);
+  assert.deepEqual(added.note.tags, ["combo"]);
+  assert.equal(added.note.revision, 1);
+  await assert.rejects(() => runTool(ctx, "deck_note_add", { deck_id, kind: "rumor", title: "x" }), UserError);
+  await assert.rejects(() => runTool(ctx, "deck_note_add", { deck_id, kind: "decision", title: "x", cards: ["No Such Card"] }), UserError);
+  await assert.rejects(() => runTool(ctx, "deck_note_add", { deck_id: "nope", kind: "decision", title: "x" }), UserError);
+
+  const find = async (args: Record<string, unknown>) => ((await runTool(ctx, "deck_note_search", args)) as any).total;
+  assert.equal(await find({ deck_id, card: "Loop Engine", kind: "rejected", tag: "COMBO", query: "slow stall_here" }), 1);
+  assert.equal(await find({ query: "100%" }), 1);
+  assert.equal(await find({ query: "stall%here" }), 0); // wildcards are literal
+  assert.equal(await find({ card: "Burn Bolt" }), 0);
+
+  await assert.rejects(() => runTool(ctx, "deck_note_update", { note_id: added.note.id, title: "No reason given" }), UserError);
+  const fixed = (await runTool(ctx, "deck_note_update", { note_id: added.note.id, reason: "Tested again", kind: "decision", body: "" })) as any;
+  assert.equal(fixed.note.title, "Loop Engine is too slow");
+  assert.equal(fixed.note.body, "");
+  assert.deepEqual(fixed.note.cards, ["Loop Engine"]);
+  assert.equal(fixed.note.supersedes, added.note.id);
+  await assert.rejects(() => runTool(ctx, "deck_note_update", { note_id: added.note.id, reason: "again", title: "y" }), UserError);
+  assert.equal(await find({ deck_id }), 1);
+  assert.equal(await find({ deck_id, include_inactive: true }), 2);
+
+  const deck = (await runTool(ctx, "deck_get", { deck_id, include_analysis: false })) as any;
+  assert.deepEqual(deck.knowledge.notes.map((n: any) => n.id), [fixed.note.id]);
+
+  await runTool(ctx, "deck_note_update", { note_id: fixed.note.id, reason: "No longer relevant", retract: true });
+  assert.equal(await find({ deck_id }), 0);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action LIKE 'note.%'").get() as any).n, 3);
+});
+
+test("knowledge: saved analyses keep computed metrics per revision", async () => {
+  const { ctx } = buildTestDb();
+  const commit = async (extra: Record<string, unknown> = {}) => {
+    const p = (await runTool(ctx, "deck_import_preview", { text: TEST_DECK, ...extra })) as any;
+    return ((await runTool(ctx, "deck_import_commit", { preview_id: p.preview_id })) as any).deck_id as string;
+  };
+  const deck_id = await commit();
+  await assert.rejects(() => runTool(ctx, "deck_analysis_save", { deck_id, title: "Empty" }), UserError);
+  const first = (await runTool(ctx, "deck_analysis_save", { deck_id, title: "Baseline", kind: "Mana", summary: "Fine", findings: { weaknesses: ["slow"] } })) as any;
+  assert.equal(first.revision, 1);
+  assert.equal(typeof first.metrics.lands, "number");
+  await commit({ deck_id });
+  await runTool(ctx, "deck_analysis_save", { deck_id, title: "After re-import", summary: "Same" });
+  const h = (await runTool(ctx, "deck_analysis_history", { deck_id })) as any;
+  assert.deepEqual(h.analyses.map((a: any) => [a.revision, a.outdated]), [[2, false], [1, true]]);
+  assert.deepEqual(h.analyses[1].findings, { weaknesses: ["slow"] });
+  assert.equal(((await runTool(ctx, "deck_analysis_history", { deck_id, kind: "mana" })) as any).analyses.length, 1);
+});

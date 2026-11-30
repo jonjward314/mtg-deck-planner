@@ -394,7 +394,7 @@ function applyItems(entries: Entry[], items: { action: "add" | "cut"; oracle_id:
   return { entries: [...m.values()], problems };
 }
 
-function keyMetrics(entries: Entry[], cards: Map<string, Card>) {
+export function keyMetrics(entries: Entry[], cards: Map<string, Card>) {
   const a = analyze(entries, cards);
   return {
     lands: a.draw_odds.lands,

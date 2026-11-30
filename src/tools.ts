@@ -8,6 +8,7 @@ import { resolveLines, suggestionsFor } from "./resolve.js";
 import { analyze, validate, type Entry } from "./analysis.js";
 import * as decks from "./decks.js";
 import * as pools from "./pools.js";
+import * as knowledge from "./knowledge.js";
 import { UserError, type Zone, ZONES } from "./util.js";
 import type { Ctx } from "./decks.js";
 
@@ -28,6 +29,7 @@ const str = (description: string): Schema => ({ type: "string", description });
 const int = (description: string): Schema => ({ type: "integer", description });
 const bool = (description: string): Schema => ({ type: "boolean", description });
 const strList = (description: string): Schema => ({ type: "array", items: { type: "string" }, description });
+const noteKindSchema: Schema = { type: "string", enum: [...knowledge.NOTE_KINDS] };
 const RO = { readOnlyHint: true, openWorldHint: false } as const;
 const RW = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
@@ -160,10 +162,14 @@ export const TOOLS: Tool[] = [
   {
     name: "deck_get",
     title: "Get a deck",
-    description: "One deck at its current (or a given) revision: every card with owned/missing counts, validation, missing-card cost, and (by default) full analysis with draw odds and combos.",
+    description: "One deck at its current (or a given) revision: every card with owned/missing counts, validation, missing-card cost, and (by default) full analysis with draw odds and combos. Also lists the titles of saved notes under knowledge; read them with deck_note_search.",
     inputSchema: S({ deck_id: str("Deck id"), revision: int("Revision (default current)"), include_analysis: bool("Default true") }, ["deck_id"]),
     annotations: RO,
-    run: (ctx, a) => decks.getDeck(ctx, s(a, "deck_id", true)!, { revision: n(a, "revision"), include_analysis: b(a, "include_analysis") }),
+    run: async (ctx, a) => {
+      const id = s(a, "deck_id", true)!;
+      const deck = await decks.getDeck(ctx, id, { revision: n(a, "revision"), include_analysis: b(a, "include_analysis") });
+      return { ...deck, knowledge: await knowledge.deckKnowledge(ctx, id) };
+    },
   },
   {
     name: "deck_import_preview",
@@ -269,6 +275,57 @@ export const TOOLS: Tool[] = [
     inputSchema: S({ proposal_id: str("Proposal id") }, ["proposal_id"]),
     annotations: RW,
     run: (ctx, a) => decks.rejectProposal(ctx, s(a, "proposal_id", true)!),
+  },
+  {
+    name: "deck_note_add",
+    title: "Record a deck note",
+    description: "Save a lasting observation, decision, rejected idea or open question about a deck, with the reasoning. Record why a card or line was rejected so it isn't debated again.",
+    inputSchema: S({ deck_id: str("Deck id"), kind: noteKindSchema, title: str("One-line finding"), body: str("Reasoning and evidence"), cards: strList("Card names or oracle ids this is about"), tags: strList("Optional tags, e.g. mana, combo"), revision: int("Deck revision it applies to (default current)") }, ["deck_id", "kind", "title"]),
+    annotations: RW,
+    run: (ctx, a) => knowledge.addNote(ctx, { deck_id: s(a, "deck_id", true)!, kind: s(a, "kind"), title: s(a, "title"), body: s(a, "body"), cards: list(a, "cards"), tags: list(a, "tags"), revision: n(a, "revision") }),
+  },
+  {
+    name: "deck_note_search",
+    title: "Search deck notes",
+    description: "Earlier findings, decisions and rejected ideas. Check before analyzing a deck or proposing changes. Filter by deck, words, card, kind or tag.",
+    inputSchema: S({ deck_id: str("Deck id (default all decks)"), query: str("Words that must appear in the title or body"), card: str("Notes about this card"), kind: noteKindSchema, tag: str("Notes with this tag"), include_inactive: bool("Include superseded and retracted notes"), limit: int("Default 25, max 100"), offset: int("Paging") }),
+    annotations: RO,
+    run: (ctx, a) => knowledge.searchNotes(ctx, { deck_id: s(a, "deck_id"), query: s(a, "query"), card: s(a, "card"), kind: s(a, "kind"), tag: s(a, "tag"), include_inactive: b(a, "include_inactive"), limit: n(a, "limit"), offset: n(a, "offset") }),
+  },
+  {
+    name: "deck_note_update",
+    title: "Correct or retract a note",
+    description: "Supersede an earlier note with a corrected one (fields you leave out carry over), or retract it. The old version is kept. Always give the reason.",
+    inputSchema: S({ note_id: str("Note id"), reason: str("Why it changed"), retract: bool("Withdraw the note instead of correcting it"), kind: noteKindSchema, title: str("Corrected title"), body: str("Corrected reasoning"), cards: strList("Replacement card list"), tags: strList("Replacement tags") }, ["note_id", "reason"]),
+    annotations: RW,
+    run: (ctx, a) =>
+      knowledge.updateNote(ctx, {
+        note_id: s(a, "note_id", true)!,
+        reason: s(a, "reason"),
+        retract: b(a, "retract"),
+        kind: s(a, "kind"),
+        title: s(a, "title"),
+        // An empty string or list is a real correction (clear the field); absent means keep.
+        body: a.body === undefined || a.body === null ? undefined : String(a.body),
+        cards: a.cards === undefined || a.cards === null ? undefined : (list(a, "cards") ?? []),
+        tags: a.tags === undefined || a.tags === null ? undefined : (list(a, "tags") ?? []),
+      }),
+  },
+  {
+    name: "deck_analysis_save",
+    title: "Save an analysis",
+    description: "Keep a structured analysis of one deck revision. The app records its own computed metrics alongside your summary and findings.",
+    inputSchema: S({ deck_id: str("Deck id"), revision: int("Revision analyzed (default current)"), kind: str("e.g. general, mana, power, combo"), title: str("Short title"), summary: str("Conclusions in plain words"), findings: { type: "object", description: "Structured results, e.g. {\"strengths\":[],\"weaknesses\":[]}" } }, ["deck_id", "title"]),
+    annotations: RW,
+    run: (ctx, a) => knowledge.saveAnalysis(ctx, { deck_id: s(a, "deck_id", true)!, revision: n(a, "revision"), kind: s(a, "kind"), title: s(a, "title"), summary: s(a, "summary"), findings: a.findings && typeof a.findings === "object" && !Array.isArray(a.findings) ? (a.findings as Record<string, unknown>) : undefined }),
+  },
+  {
+    name: "deck_analysis_history",
+    title: "Analysis history",
+    description: "Saved analyses of a deck, newest revision first, each with the metrics computed then, for comparing revisions. outdated means the deck has changed since.",
+    inputSchema: S({ deck_id: str("Deck id"), kind: str("Only this kind"), limit: int("Default 20, max 50") }, ["deck_id"]),
+    annotations: RO,
+    run: (ctx, a) => knowledge.analysisHistory(ctx, { deck_id: s(a, "deck_id", true)!, kind: s(a, "kind"), limit: n(a, "limit") }),
   },
   {
     name: "combos_for_cards",
