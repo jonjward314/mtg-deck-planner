@@ -3,6 +3,9 @@
 
 const view = document.getElementById("view");
 
+// Lets the browser offer "Install app" / "Add to Home Screen". The worker caches nothing.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
 // ---------- helpers ----------
 async function tool(name, args = {}) {
   const res = await fetch(`/api/tools/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args), credentials: "same-origin" });
