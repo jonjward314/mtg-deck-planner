@@ -641,7 +641,7 @@ function readCost(ctx: AbilityContext, span: Span, masked: string): void {
   }
   if (
     (m =
-      /^tap (an untapped|two untapped|three untapped|x untapped|\d+ untapped|another untapped) (.+)$/i.exec(
+      /^tap (an untapped|two untapped|three untapped|four untapped|five untapped|six untapped|x untapped|\d+ untapped|another untapped) (.+)$/i.exec(
         raw,
       )) !== null
   ) {

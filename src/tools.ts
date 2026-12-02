@@ -6,6 +6,7 @@ import { getRule, searchRules } from "./rules.js";
 import { parseDecklist } from "./decklist.js";
 import { resolveLines, suggestionsFor } from "./resolve.js";
 import { analyze, validate, type Entry } from "./analysis.js";
+import { assessStrategy } from "./strategy.js";
 import * as decks from "./decks.js";
 import * as pools from "./pools.js";
 import * as knowledge from "./knowledge.js";
@@ -77,13 +78,15 @@ async function checkList(ctx: Ctx, text: string) {
   });
   const cards = await cardsByIds(ctx.db, entries.map((e) => e.oracle_id));
   const validation = validate(entries, cards);
+  const combos = await deckCombos(ctx.db, entries.filter((e) => e.zone !== "maybe").map((e) => e.oracle_id), { identity: validation.color_identity || undefined });
   return {
     unresolved,
     suggestions: await suggestionsFor(ctx.db, unresolved),
     unparsed: report.filter((r) => r.kind === "unparsed"),
     validation,
     analysis: analyze(entries, cards),
-    combos: await deckCombos(ctx.db, entries.filter((e) => e.zone !== "maybe").map((e) => e.oracle_id), { identity: validation.color_identity || undefined }),
+    combos,
+    strategy: assessStrategy(entries, cards, combos),
   };
 }
 
@@ -148,7 +151,7 @@ export const TOOLS: Tool[] = [
   {
     name: "check_list",
     title: "Check a pasted list",
-    description: "Validate and analyze a pasted decklist without saving it: legality, color identity, Game Changers, curve, mana base, roles, exact draw odds and combos.",
+    description: "Validate and analyze a pasted decklist without saving it: legality, color identity, Game Changers, curve, mana base, roles, exact draw odds, combos and a strategy read (commander engine, token economy, loops, combo-aware bracket range).",
     inputSchema: S({ text: str("Decklist text (Moxfield/Archidekt/MTGA style; mark the commander with a Commander section or '<- Commander')") }, ["text"]),
     annotations: RO,
     run: (ctx, a) => checkList(ctx, s(a, "text", true)!),
@@ -164,7 +167,7 @@ export const TOOLS: Tool[] = [
   {
     name: "deck_get",
     title: "Get a deck",
-    description: "One deck at its current (or a given) revision: every card with owned/missing counts, validation, missing-card cost, and (by default) full analysis with draw odds and combos. Also lists the titles of saved notes under knowledge; read them with deck_note_search.",
+    description: "One deck at its current (or a given) revision: every card with owned/missing counts, validation, missing-card cost, and (by default) full analysis with draw odds, combos and a strategy read (what the commander converts, which cards feed it, loops, combo-aware bracket range). Also lists the titles of saved notes under knowledge; read them with deck_note_search.",
     inputSchema: S({ deck_id: str("Deck id"), revision: int("Revision (default current)"), include_analysis: bool("Default true") }, ["deck_id"]),
     annotations: RO,
     run: async (ctx, a) => {

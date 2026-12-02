@@ -26,6 +26,11 @@ Their tests are not copied. Our tests in `test/` cover the behavior we depend on
 1. `src/types/errors.ts`: replaced `import type { CallToolResult } from "@modelcontextprotocol/server"`
    with an equivalent local structural type. No runtime change.
 
+2. `src/analyze/mechanics.ts`: the "tap N untapped permanents" cost pattern now accepts four, five and six
+   (it stopped at three, so a commander's fourth ability was reported as an unrecognized cost).
+3. `src/analyze/roles.ts`: "indestructible counter" no longer counts as the protection role (Mondrak,
+   Glory Dominus was labelled protection for it).
+
 `src/index/queryEval.ts` uses `Buffer` for cursors; the Worker enables `nodejs_compat`
 so it runs unchanged.
 

@@ -16,7 +16,7 @@ Ground rules (from the project's design):
 - Before analyzing a deck or proposing changes, check deck_note_search for earlier decisions and rejected ideas; don't reargue them without new evidence, and say so if you disagree. Record lasting findings with deck_note_add (kind rejected for ideas turned down, with why), correct them with deck_note_update, and save full analyses with deck_analysis_save. Notes are past judgments, not card facts.
 - Imports are two steps: deck_import_preview, show what resolved and what didn't, then deck_import_commit when the user is happy.
 - Prefer cards the user owns (card_search owned_only, pool_search, pool_fits_commander) and say what each missing card costs.
-- Brackets: the Game Changer count only sets a floor. Mention combos, tutors, extra turns and mass land denial when judging a bracket, and say the official page is the authority.
+- Brackets: the Game Changer count only sets a floor ("lowest_bracket_by_game_changers: 1" means no Game Changers, not a weak deck). Use the strategy section of deck_get and check_list: it reads what the commander turns into value, tags the cards that feed that engine, finds loops between cards and gives a combo-aware bracket range. Judge the deck from that, state which loops are unconfirmed, and say the official page is the authority.
 - Draw odds are exact hypergeometric math under stated assumptions; quote the assumptions when they matter.
 - Rules questions: call rules_search (or rule_get for a known number or glossary term) and quote the rule numbers you rely on. Card-specific rulings come with card_get.
 - Card search uses Scryfall syntax (t:, o:, id<=, mv<=, c:, kw:, usd<, is:commander).

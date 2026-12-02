@@ -79,7 +79,7 @@ export function validate(entries: readonly Entry[], cards: Map<string, Card>): V
     lowest_bracket_by_game_changers: bracket,
     notes: [
       ...notes,
-      "Brackets also depend on declared intent, combos, extra turns, tutors and mass land denial; the Game Changer count only sets a floor.",
+      "lowest_bracket_by_game_changers is only the minimum the Game Changer count allows. 0 Game Changers gives 1 whatever the deck does. For a combo-aware range use the strategy.bracket section.",
     ],
   };
 }

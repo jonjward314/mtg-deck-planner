@@ -5,6 +5,7 @@ import { parseDecklist, formatDecklist, type LineReport } from "./decklist.js";
 import { resolveLines, suggestionsFor } from "./resolve.js";
 import { analyze, validate, type Entry } from "./analysis.js";
 import { deckCombos } from "./combos.js";
+import { assessStrategy } from "./strategy.js";
 import { chunk, nameKey, newId, UserError, type Zone, ZONES } from "./util.js";
 
 export interface Ctx {
@@ -296,7 +297,9 @@ export async function getDeck(ctx: Ctx, deckId: string, opts: { revision?: numbe
   };
   if (opts.include_analysis !== false) {
     result.analysis = analyze(entries, cards);
-    result.combos = await deckCombos(ctx.db, entries.filter((e) => e.zone !== "maybe").map((e) => e.oracle_id), { identity: validation.color_identity || undefined });
+    const combos = await deckCombos(ctx.db, entries.filter((e) => e.zone !== "maybe").map((e) => e.oracle_id), { identity: validation.color_identity || undefined });
+    result.combos = combos;
+    result.strategy = assessStrategy(entries, cards, combos);
   }
   return result;
 }

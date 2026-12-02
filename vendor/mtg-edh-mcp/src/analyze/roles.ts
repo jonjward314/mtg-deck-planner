@@ -82,7 +82,7 @@ export function classifyRoles(card: RoleInput): Role[] {
 
   // Protection.
   if (
-    /\b(hexproof|indestructible|shroud)\b/i.test(text) ||
+    /\b(?:hexproof|shroud|indestructible(?! counter))\b/i.test(text) ||
     kw.some((k) => k === "hexproof" || k === "indestructible" || k === "ward") ||
     /protection from/i.test(text) ||
     /prevent all (?:combat )?damage/i.test(text)
