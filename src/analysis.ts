@@ -14,12 +14,17 @@ export interface Entry {
   qty: number;
 }
 
-/** Commander Brackets Game Changer thresholds, kept as data. Verify against the current official page. */
+/**
+ * Commander Brackets Game Changer limits, from the Commander Brackets beta update of 14 Dec 2026.
+ * Kept as data. The Game Changer flag itself comes from Scryfall on catalog refresh.
+ * Verify against the current official page.
+ */
 export const BRACKET_GAME_CHANGER_LIMITS = [
   { bracket: 1, name: "Exhibition", max: 0 },
-  { bracket: 2, name: "Core", max: 0 },
-  { bracket: 3, name: "Upgraded", max: 3 },
-  { bracket: 4, name: "Optimized", max: Infinity },
+  { bracket: 2, name: "Battlecruiser", max: 0 },
+  { bracket: 3, name: "Clash", max: 3 },
+  { bracket: 4, name: "High-Power", max: 6 },
+  { bracket: 5, name: "Unlimited", max: Infinity },
 ] as const;
 
 export function inferCommandZoneKind(commanders: readonly Card[]): CommandZoneKind {
