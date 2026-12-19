@@ -58,6 +58,19 @@ test("no Game Changers does not mean a low bracket when two-card combos exist", 
   const none = assessStrategy(entries, map, { complete: [] });
   assert.equal(none.bracket.suggested_range[0], 1);
   const some = assessStrategy(entries, map, { complete: [combo(["Counter Tracker", "Oak Test"], "R")] });
-  assert.deepEqual(some.bracket.suggested_range, [3, 4]);
-  assert.ok(some.bracket.reasoning.some((r) => r.includes("Ruthless")));
+  assert.deepEqual(some.bracket.suggested_range, [4, 5]);
+  assert.ok(some.bracket.reasoning.some((r) => r.includes("Brackets 1 to 3 allow no two-card combos")));
+});
+
+test("December 2026 rules: Game Changer caps, extra turns and mass land denial", () => {
+  const gc = (name: string) => Object.assign(card(name, "Artifact", "{T}: Add {C}.", 1), { game_changer: true });
+  const plain = (name: string, text: string) => card(name, "Sorcery", text, 3);
+  const range = (cs: Card[]) => assessStrategy(cs.map((c) => ({ oracle_id: c.oracle_id, zone: "main", qty: 1 }) as Entry), new Map(cs.map((c) => [c.oracle_id, c])), { complete: [] }).bracket.suggested_range;
+
+  assert.deepEqual(range(["a", "b", "c", "d"].map(gc)), [4, 4]);
+  assert.deepEqual(range(["a", "b", "c"].map(gc)), [3, 3]);
+  assert.deepEqual(range(Array.from({ length: 7 }, (_, i) => gc(`GC ${i}`))), [5, 5]);
+  assert.deepEqual(range([plain("One Turn", "Take an extra turn after this one.")]), [1, 1]);
+  assert.deepEqual(range([plain("Turn A", "Take an extra turn after this one."), plain("Turn B", "Take an extra turn after this one.")]), [4, 4]);
+  assert.deepEqual(range([plain("Lands Out", "Destroy all lands.")]), [5, 5]);
 });

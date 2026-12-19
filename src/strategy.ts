@@ -276,17 +276,27 @@ export function assessStrategy(entries: readonly Entry[], cards: Map<string, Car
   }
 
   const gcs = deckCards.filter((c) => c.game_changer === true).map((c) => c.name);
-  const gcFloor = gcs.length === 0 ? "1 or 2 (no Game Changers; this says nothing about power)" : gcs.length <= 3 ? "3" : "4";
+  const gcFloor = gcs.length === 0 ? "1 or 2 (no Game Changers; this says nothing about power)" : gcs.length <= 3 ? "3" : gcs.length <= 6 ? "4" : "5";
   const tutors = deckCards.filter((c) => c.roles.includes("tutor")).map((c) => c.name);
+  const extraTurns = deckCards.filter((c) => EXTRA_TURN.test(clean(c))).map((c) => c.name);
+  const landDenial = deckCards.filter((c) => LAND_DENIAL.test(clean(c))).map((c) => c.name);
   const reasoning: string[] = [];
-  let lo = gcs.length > 3 ? 4 : gcs.length > 0 ? 3 : 1;
+  let lo = gcs.length > 6 ? 5 : gcs.length > 3 ? 4 : gcs.length > 0 ? 3 : 1;
   let hi = lo;
   if (twoCard.length) {
-    lo = Math.max(lo, 3);
+    lo = Math.max(lo, 4);
+    hi = Math.max(hi, 5);
+    reasoning.push(`${twoCard.length} two-card combo${twoCard.length > 1 ? "s" : ""} that make infinite effects or win. Brackets 1 to 3 allow no two-card combos, so this points to Bracket 4 or 5.`);
+  }
+  if (extraTurns.length > 1) {
+    lo = Math.max(lo, 4);
     hi = Math.max(hi, 4);
-    reasoning.push(`${twoCard.length} two-card combo${twoCard.length > 1 ? "s" : ""} that make infinite effects or win. Bracket 3 allows these only late; early ones are Bracket 4.`);
-    const early = twoCard.filter((c) => c.combined_mana_value <= 6 && c.spellbook_tag === "R");
-    if (early.length) reasoning.push(`${early.length} of them cost 6 mana or less combined and Commander Spellbook tags them Ruthless, which points to Bracket 4.`);
+    reasoning.push(`${extraTurns.length} extra-turn cards. Brackets 1 to 3 assume no intent to take more than one additional turn, and the panel's heuristic is no more than one extra-turn card.`);
+  }
+  if (landDenial.length) {
+    lo = 5;
+    hi = 5;
+    reasoning.push(`${landDenial.length} mass land denial card${landDenial.length > 1 ? "s" : ""}. Only Bracket 5 allows mass land denial.`);
   }
   if (tutors.length >= 4) { hi = Math.max(hi, 4); reasoning.push(`${tutors.length} tutors make combos easier to find.`); }
   if (gcs.length) reasoning.push(`${gcs.length} Game Changer${gcs.length > 1 ? "s" : ""}.`);
@@ -318,8 +328,8 @@ export function assessStrategy(entries: readonly Entry[], cards: Map<string, Car
       floor_from_game_changers: gcFloor,
       two_card_combos: twoCard,
       tutors,
-      extra_turns: deckCards.filter((c) => EXTRA_TURN.test(clean(c))).map((c) => c.name),
-      mass_land_denial: deckCards.filter((c) => LAND_DENIAL.test(clean(c))).map((c) => c.name),
+      extra_turns: extraTurns,
+      mass_land_denial: landDenial,
       suggested_range: [lo, hi],
       reasoning,
     },
@@ -328,6 +338,7 @@ export function assessStrategy(entries: readonly Entry[], cards: Map<string, Car
     caveats: [
       "Derived from Oracle text patterns and Commander Spellbook data. Loops marked unconfirmed need a human check: colors, targets and conditions are only partly read.",
       "A bracket range is a set of signals, not a rating. The official Commander Brackets page and your pod's agreement decide.",
+      "Bracket 4 caps fast-mana Game Changers at three. The catalog has no fast-mana category, so that cap is not checked here.",
     ],
   };
 }
